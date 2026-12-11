@@ -243,10 +243,11 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
         scene.add(points);
 
         // --- Nebulosa ---
-        const nebulaUniforms = { uTime: { value: 0 } };
+        const nebulaUniforms = { uTime: { value: 0 }, uScroll: { value: 0 } };
         let nebulaMesh: THREE.Mesh | null = null;
         if (config.enableNebulaShader) {
-            const nebulaGeometry = new THREE.PlaneGeometry(95, 55, 1, 1);
+            // Plano más grande que la vista: sus bordes nunca quedan en pantalla
+            const nebulaGeometry = new THREE.PlaneGeometry(260, 160, 1, 1);
             const nebulaMaterial = new THREE.ShaderMaterial({
                 uniforms: nebulaUniforms,
                 vertexShader: `
@@ -258,6 +259,7 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
                 `,
                 fragmentShader: `
                     uniform float uTime;
+                    uniform float uScroll;
                     varying vec2 vUv;
                     float hash(vec2 p) {
                         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -268,17 +270,38 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
                         vec2 u = f * f * (3.0 - 2.0 * f);
                         return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
                     }
+                    float fbm(vec2 p) {
+                        float v = 0.0;
+                        float a = 0.5;
+                        for (int i = 0; i < 4; i++) {
+                            v += a * noise(p);
+                            p *= 2.03;
+                            a *= 0.5;
+                        }
+                        return v;
+                    }
                     void main() {
                         vec2 uv = vUv - 0.5;
-                        float n1 = noise(vUv * 3.0 + uTime * 0.03);
-                        float n2 = noise(vUv * 7.0 - uTime * 0.02);
-                        float core = smoothstep(0.58, 0.05, length(uv * vec2(1.15, 0.75)));
-                        vec3 purple = vec3(0.45, 0.16, 0.9);
-                        vec3 blue = vec3(0.05, 0.38, 1.0);
-                        vec3 magenta = vec3(0.9, 0.12, 0.62);
-                        vec3 color = mix(purple, blue, n1);
-                        color = mix(color, magenta, n2 * 0.55);
-                        gl_FragColor = vec4(color, core * (0.08 + n1 * 0.07));
+                        // Desvanecimiento que llega a 0 antes del borde: sin cortes rectos
+                        float edge = smoothstep(0.5, 0.2, abs(uv.x)) * smoothstep(0.5, 0.2, abs(uv.y));
+                        vec2 p = vUv * vec2(4.0, 2.6);
+                        float t = uTime * 0.025;
+                        float n = fbm(p + vec2(t, -t * 0.6) + fbm(p * 1.7 - t));
+                        // Dos nubes que derivan con el scroll
+                        vec2 c1 = vec2(-0.12 + uScroll * 0.16, 0.06 - uScroll * 0.08);
+                        vec2 c2 = vec2(0.14 - uScroll * 0.14, -0.08 + uScroll * 0.1);
+                        float b1 = smoothstep(0.26, 0.0, length((uv - c1) * vec2(1.0, 1.5)));
+                        float b2 = smoothstep(0.22, 0.0, length((uv - c2) * vec2(1.0, 1.6)));
+                        // La paleta cambia a lo largo de la página: índigo → azul → magenta/ámbar
+                        vec3 indigo = vec3(0.34, 0.22, 0.95);
+                        vec3 teal = vec3(0.12, 0.5, 0.95);
+                        vec3 magenta = vec3(0.85, 0.2, 0.68);
+                        vec3 amber = vec3(1.0, 0.55, 0.28);
+                        vec3 colA = mix(indigo, teal, smoothstep(0.25, 0.9, uScroll));
+                        vec3 colB = mix(magenta, amber, smoothstep(0.55, 1.0, uScroll) * 0.7);
+                        vec3 color = (colA * b1 + colB * b2 * 0.85) / max(b1 + b2 * 0.85, 0.001);
+                        float density = (b1 + b2 * 0.85) * (0.3 + n * 0.95);
+                        gl_FragColor = vec4(color, clamp(density, 0.0, 1.0) * 0.2 * edge);
                     }
                 `,
                 transparent: true,
@@ -325,7 +348,8 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
         const motionScale = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
         // Warp: las estrellas aceleran según la velocidad del scroll
         let travelFrames = 0;
-        let warp = 0;
+        // Entrada: arranca en warp y frena (las estrellas "llegan" al cargar)
+        let warp = motionScale ? 7 : 0;
         let prevScroll = propsRef.current?.scrollProgress ?? 0;
 
         const animate = (time: number) => {
@@ -349,7 +373,8 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
             const scrollSpeed = Math.abs(scrollProgress - prevScroll) / Math.max(deltaTime, 1) * 1000;
             prevScroll = scrollProgress;
             const warpTarget = Math.min(scrollSpeed * 22, 8);
-            warp += (warpTarget - warp) * (warpTarget > warp ? 0.25 : 0.06);
+            warp += (warpTarget - warp) * (warpTarget > warp ? 0.25 : 0.035);
+            nebulaUniforms.uScroll.value = scrollProgress;
             travelFrames += (dt / FRAME_MS) * (1 + warp);
 
             uniforms.uFrames.value = travelFrames;

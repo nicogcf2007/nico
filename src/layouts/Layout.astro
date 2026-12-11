@@ -38,7 +38,8 @@ const base = Astro.base;
   </head>
   <body class="overflow-x-hidden bg-ink font-sans text-text-primary antialiased selection:bg-accent/40">
     <SmoothScroll client:load />
-    <Background client:visible />
+    <Background client:load />
+    <div class="grain" aria-hidden="true"></div>
     <PageContent client:load />
   </body>
 </html>

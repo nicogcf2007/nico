@@ -1,149 +1,48 @@
 'use client';
 
 import React, { useEffect, useRef, useState, lazy, Suspense } from 'react';
-import NoSSR from '../components/NoSSR';
-import { useIsMobile } from '../utils/deviceDetection';
 import gsap from 'gsap';
 
 const ThreeJSParticles = lazy(() => import('../components/ThreeJSParticles'));
-
-// --- Types ---
-interface DataRefType {
-    mouse: { x: number; y: number; targetX: number; targetY: number };
-    scroll: { progress: number; targetProgress: number };
-    isMobile: boolean;
-    mouseParallaxFactor: number;
-    scrollParallaxFactor: number;
-    nebulaRefs: { [key: string]: HTMLElement | null };
-    gradientRef: HTMLElement | null;
-}
 
 interface ThreeJSProps {
     mousePosition: { x: number; y: number };
     scrollProgress: number;
 }
 
-const nebulaConfigs = (isMobile: boolean) => ({
-    topLeft: {
-        id: 'topLeftNebula',
-        className: `absolute rounded-full blur-3xl opacity-0 ${isMobile ? 'w-80 h-80' : 'w-[500px] h-[500px]'}`,
-        style: {
-            background: 'radial-gradient(circle, rgba(59, 130, 246, 0.2) 0%, rgba(99, 102, 241, 0.05) 50%, transparent 80%)',
-            left: '-10%',
-            top: '-10%',
-            willChange: 'transform, opacity',
-        },
-        parallax: { x: 0.05, y: 0.05, scroll: 0.06, mouseScale: 0.003 },
-    },
-    bottomRight: {
-        id: 'bottomRightNebula',
-        className: `absolute rounded-full blur-3xl opacity-0 ${isMobile ? 'w-96 h-96' : 'w-[600px] h-[600px]'}`,
-        style: {
-            background: 'radial-gradient(circle, rgba(168, 85, 247, 0.15) 0%, rgba(236, 72, 153, 0.05) 50%, transparent 80%)',
-            right: '-10%',
-            bottom: '-15%',
-            willChange: 'transform, opacity',
-        },
-        parallax: { x: -0.03, y: -0.03, scroll: 0.03, mouseScale: 0.001 },
-    },
-});
-
-// --- Componente Principal ---
+/**
+ * Fondo fijo: degradado base + escena Three.js (estrellas y nebulosa).
+ * Solo suaviza mouse y scroll y se los pasa a la escena por ref (sin re-renders).
+ * Las nebulosas CSS con blur se eliminaron: se recortaban en su caja y dejaban bordes rectos.
+ */
 const Background = () => {
     const [mounted, setMounted] = useState(false);
-    const containerRef = useRef<HTMLDivElement>(null);
-    const isMobile = useIsMobile();
-    
-    const dataRef = useRef<DataRefType>({
-        mouse: { x: 0, y: 0, targetX: 0, targetY: 0 },
-        scroll: { progress: 0, targetProgress: 0 },
-        isMobile: false,
-        mouseParallaxFactor: 1.0,
-        scrollParallaxFactor: 0.02,
-        nebulaRefs: {},
-        gradientRef: null,
-    });
-    
     const threeJsPropsRef = useRef<ThreeJSProps>({ mousePosition: { x: 0, y: 0 }, scrollProgress: 0 });
 
     useEffect(() => {
         setMounted(true);
-        const { current: data } = dataRef;
-        data.isMobile = isMobile;
-        data.mouseParallaxFactor = isMobile ? 0.3 : 1.0;
-        data.scrollParallaxFactor = isMobile ? 0.008 : 0.02;
+        const target = { x: 0, y: 0, scroll: 0 };
+        const props = threeJsPropsRef.current;
 
-        const q = gsap.utils.selector(containerRef);
-        const configs = nebulaConfigs(isMobile);
-        data.nebulaRefs = {
-            topLeft: q(`#${configs.topLeft.id}`)[0],
-            bottomRight: q(`#${configs.bottomRight.id}`)[0],
-        };
-        data.gradientRef = q('#gradient-bg')[0] as HTMLElement | null;
-        
         const handleMouseMove = (e: MouseEvent) => {
-            if (containerRef.current) {
-                const rect = containerRef.current.getBoundingClientRect();
-                data.mouse.targetX = (e.clientX - rect.left) / rect.width * 2 - 1;
-                data.mouse.targetY = (e.clientY - rect.top) / rect.height * 2 - 1;
-            }
+            target.x = (e.clientX / window.innerWidth) * 2 - 1;
+            target.y = (e.clientY / window.innerHeight) * 2 - 1;
         };
-
         const handleScroll = () => {
-            const scrollHeight = document.documentElement.scrollHeight - window.innerHeight;
-            data.scroll.targetProgress = scrollHeight > 0 ? window.scrollY / scrollHeight : 0;
+            const max = document.documentElement.scrollHeight - window.innerHeight;
+            target.scroll = max > 0 ? window.scrollY / max : 0;
         };
+        handleScroll();
 
         window.addEventListener('mousemove', handleMouseMove, { passive: true });
         window.addEventListener('scroll', handleScroll, { passive: true });
 
         const ticker = () => {
-            const lerpFactor = 0.08;
-            
-            data.mouse.x += (data.mouse.targetX - data.mouse.x) * lerpFactor;
-            data.mouse.y += (data.mouse.targetY - data.mouse.y) * lerpFactor;
-            data.scroll.progress += (data.scroll.targetProgress - data.scroll.progress) * lerpFactor;
-            
-            threeJsPropsRef.current = {
-                mousePosition: { x: data.mouse.x, y: data.mouse.y },
-                scrollProgress: data.scroll.progress,
-            };
-
-            const mouseParallax = {
-                x: data.mouse.x * data.mouseParallaxFactor,
-                y: data.mouse.y * data.mouseParallaxFactor,
-            };
-            const scrollParallax = data.scroll.progress * 100 * data.scrollParallaxFactor;
-
-            const scrollEffectStart = isMobile ? 100 : 150;
-            const scrollEffectRange = isMobile ? 2000 : 2500;
-            const currentScrollValue = Math.max(0, data.scroll.progress * (document.documentElement.scrollHeight - window.innerHeight) - scrollEffectStart);
-            const progress = Math.min(currentScrollValue / scrollEffectRange, 1);
-            
-            const configs = nebulaConfigs(data.isMobile);
-
-            Object.entries(data.nebulaRefs).forEach(([key, nebulaRef]) => {
-                if (!nebulaRef) return;
-                
-                const config = configs[key as keyof typeof configs];
-                if (!config) return;
-
-                gsap.set(nebulaRef, {
-                    opacity: progress,
-                    x: mouseParallax.x * config.parallax.x,
-                    y: (mouseParallax.y * config.parallax.y) - (scrollParallax * config.parallax.scroll),
-                    scale: 1 + (data.mouse.y * config.parallax.mouseScale),
-                });
-            });
-            
-            if (data.gradientRef) {
-                gsap.set(data.gradientRef, {
-                    x: mouseParallax.x * 0.03,
-                    y: mouseParallax.y * 0.03 - scrollParallax * 0.05,
-                });
-            }
+            const k = 0.08;
+            props.mousePosition.x += (target.x - props.mousePosition.x) * k;
+            props.mousePosition.y += (target.y - props.mousePosition.y) * k;
+            props.scrollProgress += (target.scroll - props.scrollProgress) * k;
         };
-        
         gsap.ticker.add(ticker);
 
         return () => {
@@ -151,38 +50,30 @@ const Background = () => {
             window.removeEventListener('scroll', handleScroll);
             gsap.ticker.remove(ticker);
         };
-    }, [isMobile]);
-    
-    if (!mounted) {
-        return (
-            <div className="fixed inset-0 z-0 overflow-hidden">
-                <div className="absolute inset-0 bg-gradient-to-br from-black via-indigo-950 to-black" />
-            </div>
-        );
-    }
-
-    const configs = nebulaConfigs(isMobile);
+    }, []);
 
     return (
-        <div ref={containerRef} className="fixed inset-0 z-0 overflow-hidden">
-            <div 
-                id="gradient-bg"
-                className="absolute inset-0 bg-gradient-to-br from-black via-indigo-950 to-black"
-                style={{ willChange: 'transform' }}
+        <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+            {/* Degradado base radial (sin bordes ni transformaciones) */}
+            <div
+                className="absolute inset-0"
+                style={{
+                    background:
+                        'radial-gradient(120% 90% at 70% 10%, #1b1650 0%, #0d0b26 45%, #07060f 80%)',
+                }}
             />
-            
-            <NoSSR>
-                <div className="absolute inset-0 z-10 pointer-events-none">
-                    <Suspense fallback={null}>
+            {mounted && (
+                <Suspense fallback={null}>
+                    <div className="absolute inset-0">
                         <ThreeJSParticles propsRef={threeJsPropsRef} />
-                    </Suspense>
-                </div>
-                <div className="absolute inset-0 pointer-events-none">
-                    {Object.values(configs).map(config => (
-                        <div key={config.id} id={config.id} className={config.className} style={config.style} />
-                    ))}
-                </div>
-            </NoSSR>
+                    </div>
+                </Suspense>
+            )}
+            {/* Viñeta suave para dar profundidad y legibilidad */}
+            <div
+                className="absolute inset-0"
+                style={{ background: 'radial-gradient(140% 100% at 50% 40%, transparent 55%, rgba(4,3,10,0.7) 100%)' }}
+            />
         </div>
     );
 };

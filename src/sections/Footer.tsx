@@ -31,10 +31,17 @@ const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="relative border-t border-white/[0.08]">
+    <footer className="relative">
+      <div className="fade-line" aria-hidden="true" />
       <div className="section-shell py-10">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
           <div>
+            <p
+              aria-hidden="true"
+              className="mb-2 font-serif text-3xl italic leading-none text-shimmer md:text-4xl"
+            >
+              Nicolas Rivera
+            </p>
             <p className="text-sm text-text-secondary">
               © {year} {t.footer.author}
             </p>
@@ -49,7 +56,7 @@ const Footer: React.FC = () => {
                 key={link.id}
                 href={`#${link.id}`}
                 onClick={(event) => handleNavClick(event, link.id)}
-                className="text-sm text-text-secondary transition-colors duration-300 hover:text-white"
+                className="relative text-sm text-text-secondary transition-colors duration-300 hover:text-white after:absolute after:-bottom-1 after:left-0 after:h-px after:w-full after:origin-left after:scale-x-0 after:bg-accent-light after:transition-transform after:duration-500 after:content-[''] hover:after:scale-x-100"
               >
                 {link.label}
               </a>

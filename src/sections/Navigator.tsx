@@ -17,8 +17,12 @@ const Navigator: React.FC = () => {
   const { t, language, setLanguage } = useLanguage();
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState('inicio');
+  const [indicator, setIndicator] = useState({ left: 0, width: 0, visible: false });
   const navRef = useRef<HTMLElement>(null);
   const backgroundRef = useRef<HTMLDivElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
+  const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const indicatorBoxRef = useRef<HTMLDivElement>(null);
 
   const scrollToSection = useCallback((sectionId: string) => {
     const lenis = (window as any).lenis;
@@ -36,7 +40,7 @@ const Navigator: React.FC = () => {
 
   useEffect(() => {
     const sections = ['inicio', 'projects', 'about', 'education', 'contact'];
-    const triggers = sections.map(id => 
+    const triggers = sections.map(id =>
       ScrollTrigger.create({
         trigger: `#${id}`,
         start: 'top center',
@@ -56,6 +60,60 @@ const Navigator: React.FC = () => {
     };
   }, []);
 
+  // Progreso de scroll de todo el documento (línea inferior de la píldora)
+  useEffect(() => {
+    const progressTrigger = ScrollTrigger.create({
+      start: 0,
+      end: 'max',
+      onUpdate: self => {
+        if (progressRef.current) {
+          progressRef.current.style.transform = `scaleX(${self.progress})`;
+        }
+      },
+    });
+
+    return () => progressTrigger.kill();
+  }, []);
+
+  // Indicador activo deslizante: mide el enlace activo
+  const measureIndicator = useCallback(() => {
+    const el = linkRefs.current[activeSection];
+    if (!el) {
+      setIndicator(prev => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    // offsetLeft es relativo al MagneticWrapper (posicionado): medir contra el contenedor
+    const container = indicatorBoxRef.current;
+    if (!container) return;
+    const elRect = el.getBoundingClientRect();
+    const boxRect = container.getBoundingClientRect();
+    setIndicator({ left: elRect.left - boxRect.left, width: elRect.width, visible: true });
+  }, [activeSection]);
+
+  useEffect(() => {
+    measureIndicator();
+    window.addEventListener('resize', measureIndicator);
+    document.fonts?.ready.then(measureIndicator);
+    return () => window.removeEventListener('resize', measureIndicator);
+  }, [measureIndicator, language, t]);
+
+  // Entrada del nav al cargar
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const tween = gsap.fromTo(
+      nav,
+      { y: -30, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.9, delay: 0.3, ease: 'power3.out', clearProps: 'transform,opacity' }
+    );
+
+    return () => {
+      tween.kill();
+    };
+  }, []);
+
   useEffect(() => {
     gsap.to(backgroundRef.current, {
       opacity: isScrolled ? 1 : 0,
@@ -63,7 +121,7 @@ const Navigator: React.FC = () => {
       ease: 'power1.out',
     });
   }, [isScrolled]);
-  
+
   const navigation = [
     { id: 'projects', label: t.nav.projects },
     { id: 'about', label: t.nav.about },
@@ -74,20 +132,43 @@ const Navigator: React.FC = () => {
   return (
     <div className="flex fixed top-0 right-0 left-0 z-40 justify-center pt-2 px-2">
       <nav ref={navRef} className="relative flex items-center px-1 py-1 sm:py-1.5 space-x-1 rounded-full shadow-md">
-        <div ref={backgroundRef} className="absolute inset-0 bg-background/30 backdrop-blur-lg rounded-full -z-20" />
-        
-        <div className="flex items-center space-x-0 sm:space-x-1">
-          {navigation.map((item) => (
-            <MagneticWrapper key={item.id} className="inline-flex" strength={10}>
-              <a href={`#${item.id}`} onClick={(e) => { e.preventDefault(); scrollToSection(item.id); }} className={`relative px-1.5 sm:px-3 py-2 text-[12px] sm:text-sm rounded-full transition-colors duration-200 text-text-secondary hover:text-text-primary ${activeSection === item.id ? 'bg-accent/80 text-text-primary' : ''}`}>
-                {item.label}
-              </a>
-            </MagneticWrapper>
-          ))}
+        <div
+          ref={backgroundRef}
+          className="absolute inset-0 bg-ink/70 backdrop-blur-xl backdrop-saturate-150 rounded-full -z-20 border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.35)] opacity-0"
+        >
+          <div
+            ref={progressRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-4 bottom-0 h-px origin-left rounded-full bg-gradient-to-r from-accent-light via-fuchsia-300 to-star"
+            style={{ transform: 'scaleX(0)' }}
+          />
         </div>
-        
+
+        <div ref={indicatorBoxRef} className="relative flex items-center">
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1 bottom-1 rounded-full bg-accent/80 transition-[left,width,opacity] duration-500 ease-[cubic-bezier(0.65,0,0.35,1)]"
+            style={{ left: indicator.left, width: indicator.width, opacity: indicator.visible ? 1 : 0 }}
+          />
+
+          <div className="flex items-center space-x-0 sm:space-x-1">
+            {navigation.map((item) => (
+              <MagneticWrapper key={item.id} className="inline-flex" strength={10}>
+                <a
+                  ref={el => { linkRefs.current[item.id] = el; }}
+                  href={`#${item.id}`}
+                  onClick={(e) => { e.preventDefault(); scrollToSection(item.id); }}
+                  className={`relative px-1.5 sm:px-3 py-2 text-[12px] sm:text-sm rounded-full transition-colors duration-200 ${activeSection === item.id ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+                >
+                  {item.label}
+                </a>
+              </MagneticWrapper>
+            ))}
+          </div>
+        </div>
+
         <div className="w-px h-6 bg-border mx-1" />
-        
+
         <div className="flex items-center space-x-1">
           <a href={getAssetPath('/cv.pdf')} target="_blank" rel="noopener noreferrer" className="p-2 rounded-full text-text-secondary hover:text-text-primary transition-colors">
             <FileText size={16} />

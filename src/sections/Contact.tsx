@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import { Check, Copy, Github, Linkedin } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
 import MagneticWrapper from '../components/MagneticWrapper';
+import { MaskedWords } from '../components/SectionHeading';
 import { useLanguage } from '../hooks/useLanguage';
 import { useReveal } from '../hooks/useReveal';
+import { spotlightMove } from '../utils/spotlight';
 
 const EMAIL = 'nr7dev@gmail.com';
 const WHATSAPP_NUMBER = '573165054616';
@@ -17,8 +20,23 @@ const Contact: React.FC = () => {
   const copyTimerRef = useRef<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [localTime, setLocalTime] = useState('');
+  const haloRef = useRef<HTMLDivElement>(null);
 
   useReveal(sectionRef);
+
+  // Halo de fondo que respira (escala 0.9 <-> 1.1, ciclo de 6 s)
+  useEffect(() => {
+    const halo = haloRef.current;
+    if (!halo || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        halo,
+        { scale: 0.9 },
+        { scale: 1.1, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 }
+      );
+    });
+    return () => ctx.revert();
+  }, []);
 
   // Hora de Bogotá, actualizada cada 30 s (vacía en SSR para evitar desajustes de hidratación)
   useEffect(() => {
@@ -54,8 +72,16 @@ const Contact: React.FC = () => {
   const whatsappHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(t.contact.whatsappMessage)}`;
 
   return (
-    <section id="contact" ref={sectionRef} className="relative section-shell pb-12 pt-28 md:pb-16 md:pt-40">
-      <div className="flex flex-col items-center text-center">
+    <section id="contact" ref={sectionRef} className="relative isolate section-shell pb-12 pt-28 md:pb-16 md:pt-40">
+      <div className="relative flex flex-col items-center text-center">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-16 -z-10 flex justify-center">
+          <div
+            ref={haloRef}
+            className="h-[420px] rounded-full bg-[radial-gradient(closest-side,rgba(129,140,248,0.18),transparent)]"
+            style={{ width: 'min(720px, 100vw)' }}
+          />
+        </div>
+
         <p data-reveal className="eyebrow flex items-center justify-center gap-3">
           <span className="text-accent-light">(04)</span>
           <span className="h-px w-8 bg-white/20" />
@@ -63,13 +89,12 @@ const Contact: React.FC = () => {
         </p>
 
         <h2
-          data-reveal
-          data-reveal-delay="0.08"
+          data-reveal-words
           className="mt-6 text-balance text-5xl font-semibold leading-[0.95] tracking-tight text-white sm:text-7xl md:text-8xl"
         >
-          {t.ui.contactHeading[0]}
+          <MaskedWords text={t.ui.contactHeading[0]} />
           <br />
-          <span className="accent-serif">{t.ui.contactHeading[1]}</span>
+          <MaskedWords text={t.ui.contactHeading[1]} className="font-serif italic text-shimmer pr-[0.06em]" />
         </h2>
 
         <p data-reveal data-reveal-delay="0.16" className="mx-auto mt-8 max-w-xl text-lg text-text-secondary">
@@ -77,7 +102,10 @@ const Contact: React.FC = () => {
         </p>
 
         <div data-reveal data-reveal-delay="0.24" className="mt-12 flex w-full max-w-full justify-center">
-          <div className="glass glass-hover flex max-w-full items-center gap-2 rounded-full py-2 pl-5 pr-2 sm:gap-3 sm:pl-7">
+          <div
+            onMouseMove={spotlightMove}
+            className="spotlight glass glass-hover flex max-w-full items-center gap-2 rounded-full py-2 pl-5 pr-2 sm:gap-3 sm:pl-7"
+          >
             <a
               href={`mailto:${EMAIL}`}
               className="min-w-0 break-all font-mono text-sm text-white transition-colors hover:text-accent-light sm:text-xl"
@@ -101,7 +129,7 @@ const Contact: React.FC = () => {
               href={whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-primary"
+              className="btn btn-primary btn-glow"
             >
               <WhatsAppIcon size={18} aria-hidden="true" />
               WhatsApp
@@ -121,20 +149,23 @@ const Contact: React.FC = () => {
           </MagneticWrapper>
         </div>
 
-        <div className="mt-24 flex w-full flex-wrap justify-between gap-6 border-t border-white/[0.08] pt-8">
-          <p className="eyebrow">{t.ui.location}</p>
-          <p className="eyebrow tabular-nums">
-            {t.ui.localTime}: {localTime || '--:--'}
-          </p>
-          <p className="eyebrow">
-            Email:{' '}
-            <a
-              href={`mailto:${EMAIL}`}
-              className="normal-case tracking-normal text-text-primary transition-colors hover:text-accent-light"
-            >
-              {EMAIL}
-            </a>
-          </p>
+        <div className="mt-24 w-full">
+          <div data-reveal-line className="fade-line" />
+          <div className="flex flex-wrap justify-between gap-6 pt-8">
+            <p className="eyebrow">{t.ui.location}</p>
+            <p className="eyebrow tabular-nums">
+              {t.ui.localTime}: {localTime || '--:--'}
+            </p>
+            <p className="eyebrow">
+              Email:{' '}
+              <a
+                href={`mailto:${EMAIL}`}
+                className="normal-case tracking-normal text-text-primary transition-colors hover:text-accent-light"
+              >
+                {EMAIL}
+              </a>
+            </p>
+          </div>
         </div>
       </div>
     </section>
