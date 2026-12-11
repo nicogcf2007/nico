@@ -10,6 +10,7 @@ import { useReveal } from '../hooks/useReveal';
 import { getImagePath } from '../utils/imagePaths';
 import { spotlightMove } from '../utils/spotlight';
 import SectionHeading from '../components/SectionHeading';
+import SolarSystem from '../components/SolarSystem';
 import MagneticWrapper from '../components/MagneticWrapper';
 
 const hostOf = (project: Project) => {
@@ -154,6 +155,7 @@ const ProjectRow: React.FC<ProjectRowProps> = ({ project, index, total, onImage,
   return (
     <article
       ref={articleRef}
+      id={`project-${project.id}`}
       className="group/row grid items-center gap-10 overflow-hidden py-16 md:py-24 lg:grid-cols-12 lg:gap-14"
     >
       {/* Vista previa */}
@@ -299,6 +301,14 @@ const Projects: React.FC = () => {
 
   useReveal(sectionRef, [language]);
 
+  const goToProject = (index: number) => {
+    const el = document.getElementById(`project-${projects[index]?.id}`);
+    if (!el) return;
+    const lenis = (window as unknown as { lenis?: { scrollTo: (t: Element, o?: object) => void } }).lenis;
+    if (lenis) lenis.scrollTo(el, { offset: -40, duration: 1.4 });
+    else el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <section ref={sectionRef} id="projects" className="relative py-24 md:py-36">
       <div className="section-shell">
@@ -307,8 +317,17 @@ const Projects: React.FC = () => {
           label={t.nav.projects}
           title={t.ui.projectsHeading}
           intro={t.ui.projectsIntro}
-          className="mb-10 md:mb-16"
+          className="mb-4 md:mb-6"
         />
+      </div>
+
+      <SolarSystem
+        projects={projects}
+        onSelect={goToProject}
+        hint={language === 'es' ? 'Toca un planeta para explorarlo' : 'Tap a planet to explore it'}
+      />
+
+      <div className="section-shell">
 
         <div>
           {projects.map((project, index) => (

@@ -195,7 +195,6 @@ const Hero: React.FC = () => {
       {/* Barra inferior: datos + indicador de scroll (en el flujo, pegada abajo) */}
       <div className="mt-auto pb-6 sm:pb-8">
         <div className="section-shell">
-          <div className="fade-line" />
           <div data-hero className="flex items-end justify-between gap-6 pt-6 opacity-0">
             <dl className="grid flex-1 grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-12">
               {t.ui.stats.map((stat, i) => (
