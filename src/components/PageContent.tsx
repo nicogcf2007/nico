@@ -8,8 +8,11 @@ import Navigator from '../sections/Navigator';
 import Hero from '../sections/Hero';
 import Projects from '../sections/Projects';
 import About from '../sections/About';
+import Education from '../sections/Education';
 import Contact from '../sections/Contact';
 import Footer from '../sections/Footer';
+import CursorGlow from './CursorGlow';
+import TechMarquee from './TechMarquee';
 import gsap from 'gsap';
 
 function MainContent() {
@@ -67,10 +70,13 @@ function MainContent() {
       </div>
 
       <Navigator />
+      <CursorGlow />
       <main>
         <Hero />
+        <TechMarquee />
         <Projects />
         <About />
+        <Education />
         <Contact />
       </main>
       <Footer />

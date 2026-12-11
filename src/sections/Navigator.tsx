@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useLanguage } from '../hooks/useLanguage';
 import { getAssetPath } from '../utils/imagePaths';
+import MagneticWrapper from '../components/MagneticWrapper';
 import Lenis from 'lenis';
 
 if (typeof window !== 'undefined') {
@@ -34,7 +35,7 @@ const Navigator: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const sections = ['inicio', 'about', 'projects', 'contact'];
+    const sections = ['inicio', 'projects', 'about', 'education', 'contact'];
     const triggers = sections.map(id => 
       ScrollTrigger.create({
         trigger: `#${id}`,
@@ -66,6 +67,7 @@ const Navigator: React.FC = () => {
   const navigation = [
     { id: 'projects', label: t.nav.projects },
     { id: 'about', label: t.nav.about },
+    { id: 'education', label: t.nav.education },
     { id: 'contact', label: t.nav.contact }
   ];
 
@@ -76,9 +78,11 @@ const Navigator: React.FC = () => {
         
         <div className="flex items-center space-x-0 sm:space-x-1">
           {navigation.map((item) => (
-            <a key={item.id} href={`#${item.id}`} onClick={(e) => { e.preventDefault(); scrollToSection(item.id); }} className={`relative px-1.5 sm:px-3 py-2 text-[13px] sm:text-sm rounded-full transition-colors duration-200 text-text-secondary hover:text-text-primary ${activeSection === item.id ? 'bg-accent/80 text-text-primary' : ''}`}>
-              {item.label}
-            </a>
+            <MagneticWrapper key={item.id} className="inline-flex" strength={10}>
+              <a href={`#${item.id}`} onClick={(e) => { e.preventDefault(); scrollToSection(item.id); }} className={`relative px-1.5 sm:px-3 py-2 text-[12px] sm:text-sm rounded-full transition-colors duration-200 text-text-secondary hover:text-text-primary ${activeSection === item.id ? 'bg-accent/80 text-text-primary' : ''}`}>
+                {item.label}
+              </a>
+            </MagneticWrapper>
           ))}
         </div>
         

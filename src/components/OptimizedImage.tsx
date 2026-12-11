@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
+import gsap from 'gsap';
 import { getImagePath } from '../utils/imagePaths';
 
 interface OptimizedImageProps {
@@ -32,6 +33,7 @@ const OptimizedImage: React.FC<OptimizedImageProps> = ({
   const [isError, setIsError] = useState(false);
   const [isInView, setIsInView] = useState(priority);
   const imgRef = useRef<HTMLImageElement>(null);
+  const imageElementRef = useRef<HTMLImageElement>(null);
 
   // Intersection Observer para lazy loading
   useEffect(() => {
@@ -56,6 +58,26 @@ const OptimizedImage: React.FC<OptimizedImageProps> = ({
 
   const handleLoad = useCallback(() => {
     setIsLoaded(true);
+    requestAnimationFrame(() => {
+      if (!imageElementRef.current) return;
+      gsap.fromTo(
+        imageElementRef.current,
+        {
+          opacity: 0,
+          clipPath: 'inset(48% 48% 48% 48%)',
+          filter: 'blur(10px) saturate(0)',
+          scale: 1.03,
+        },
+        {
+          opacity: 1,
+          clipPath: 'inset(0% 0% 0% 0%)',
+          filter: 'blur(0px) saturate(1)',
+          scale: 1,
+          duration: 0.8,
+          ease: 'power3.out',
+        }
+      );
+    });
   }, []);
 
   const handleError = useCallback(() => {
@@ -89,9 +111,10 @@ const OptimizedImage: React.FC<OptimizedImageProps> = ({
       {/* Imagen principal */}
       {(isInView || priority) && (
         <img
+          ref={imageElementRef}
           src={isError ? placeholder : imageSrc}
           alt={alt}
-          className={`w-full h-full object-cover transition-opacity duration-300 ${
+          className={`w-full h-full object-cover ${
             isLoaded ? 'opacity-100' : 'opacity-0'
           }`}
           onLoad={handleLoad}

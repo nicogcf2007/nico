@@ -9,14 +9,18 @@ const getOptimizedConfig = () => {
     const isMobile = isMobileDevice();
     const isLowEnd = isLowEndDevice();
     return {
+        isMobile,
         particleCount: isLowEnd ? 100 : isMobile ? 200 : 300,
         spread: isLowEnd ? 60 : isMobile ? 80 : 100,
         velocityMultiplier: isLowEnd ? 0.2 : isMobile ? 0.3 : 0.4,
-        scrollMultiplier: isLowEnd ? 0.004 : isMobile ? 0.006 : 0.008,
         mouseMultiplier: isLowEnd ? 0.03 : isMobile ? 0.045 : 0.09,
-        pixelRatio: Math.min(window.devicePixelRatio, 2),
+        // Puntos difuminados de fondo: no necesitan resolución retina
+        pixelRatio: Math.min(window.devicePixelRatio || 1, isMobile ? 1 : 1.25),
         maxFPS: isMobile ? 30 : 60,
         zRange: isLowEnd ? 120 : isMobile ? 150 : 180,
+        twinkleCount: isLowEnd ? 16 : isMobile ? 28 : 50,
+        enableMeteors: !isLowEnd,
+        enableNebulaShader: !isLowEnd,
     };
 };
 
@@ -30,173 +34,387 @@ interface ThreeJSParticlesProps {
     propsRef: React.RefObject<ThreeJSProps>;
 }
 
+// Tipos de punto dentro de la única geometría (1 draw call)
+const TYPE_STAR = 0;
+const TYPE_TWINKLE = 1;
+const TYPE_METEOR = 2;
+
+const CAMERA_Z = 4;
+const SCROLL_Z_MIN = -6;
+const SCROLL_Z_MAX = 45;
+const FRAME_MS = 1000 / 60;
+const METEOR_POINTS = 4;
+const METEOR_DURATION = 1500;
+
+/*
+ * Todo el movimiento se calcula en la GPU a partir del tiempo:
+ * - Estrellas: avanzan en z y se reciclan con mod(); cada ciclo recibe x/y nuevos por hash.
+ *   aVel = velocidad por frame de 60 Hz.
+ * - Parpadeos: alpha senoidal. aVel.x = desfase, aVel.y = velocidad.
+ * - Meteoro: interpolación entre uMeteorFrom y uMeteorTo. aVel.x = índice de estela, aVel.y = alpha base.
+ */
+const vertexShader = `
+    uniform float uFrames;
+    uniform float uTimeMs;
+    uniform float uSpread;
+    uniform float uZRange;
+    uniform float uZSpan;
+    uniform vec3 uMeteorFrom;
+    uniform vec3 uMeteorTo;
+    uniform float uMeteorProgress;
+    uniform float uMeteorFade;
+    uniform float uWarp;
+
+    attribute vec3 aVel;
+    attribute vec3 aColor;
+    attribute float aSize;
+    attribute float aType;
+    attribute float aSeed;
+
+    varying vec3 vColor;
+    varying float vAlpha;
+
+    float hash(float n) { return fract(sin(n) * 43758.5453123); }
+
+    void main() {
+        vec3 pos = position;
+        float alpha = 1.0;
+        float scale = 90.0;
+        vColor = aColor;
+
+        if (aType < 0.5) {
+            float travel = position.z + uZRange + aVel.z * uFrames;
+            float cycle = floor(travel / uZSpan);
+            float zInCycle = travel - cycle * uZSpan;
+            vec2 xy = vec2(hash(aSeed + cycle * 12.9898), hash(aSeed * 1.7 + cycle * 78.233)) - 0.5;
+            pos.xy = xy * uSpread + aVel.xy * (zInCycle / aVel.z);
+            pos.z = zInCycle - uZRange;
+            // Durante el warp las estrellas crecen y brillan un poco más
+            scale *= 1.0 + uWarp * 0.12;
+            vColor = mix(aColor, vec3(0.75, 0.82, 1.0), clamp(uWarp * 0.15, 0.0, 0.6));
+        } else if (aType < 1.5) {
+            alpha = 0.5 + sin(uTimeMs * aVel.y + aVel.x) * 0.35;
+            scale = 110.0;
+        } else {
+            float p = max(0.0, uMeteorProgress - aVel.x * 0.055);
+            pos = mix(uMeteorFrom, uMeteorTo, p);
+            alpha = aVel.y * uMeteorFade;
+            scale = 95.0;
+        }
+
+        vAlpha = alpha;
+        vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+        gl_PointSize = (mvPosition.z < 0.0 && alpha > 0.001) ? min(aSize * (scale / -mvPosition.z), 96.0) : 0.0;
+        gl_Position = projectionMatrix * mvPosition;
+    }
+`;
+
+const fragmentShader = `
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+        float dist = distance(gl_PointCoord, vec2(0.5));
+        if (dist > 0.5) discard;
+        gl_FragColor = vec4(vColor, vAlpha * (1.0 - smoothstep(0.0, 0.5, dist)));
+    }
+`;
+
 // --- Componente Principal ---
 const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const config = useMemo(() => getOptimizedConfig(), []);
 
     useEffect(() => {
-        console.log('[ThreeJSParticles] ✨ Component mounted & Three.js scene initialized');
         if (!containerRef.current) return;
 
-        let animationId: number;
+        let animationId = 0;
         const parentElement = containerRef.current;
-        
+
         // --- Inicialización ---
         const scene = new THREE.Scene();
         const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 200);
-        camera.position.z = 4;
+        camera.position.z = CAMERA_Z;
 
         const renderer = new THREE.WebGLRenderer({
             alpha: true, powerPreference: 'low-power', antialias: false,
             depth: false, stencil: false,
         });
         renderer.setPixelRatio(config.pixelRatio);
-        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setSize(window.innerWidth, window.innerHeight, false);
         renderer.setClearColor(0x000000, 0);
+        // El canvas se estira por CSS: los cambios de alto menores no reasignan el buffer
+        renderer.domElement.style.cssText = 'display:block;width:100%;height:100%';
         parentElement.appendChild(renderer.domElement);
 
-        const positions = new Float32Array(config.particleCount * 3);
-        const sizes = new Float32Array(config.particleCount);
-        const velocities = new Float32Array(config.particleCount * 3);
+        // --- Geometría única: estrellas + parpadeos + meteoro ---
+        const meteorCount = config.enableMeteors ? METEOR_POINTS : 0;
+        const total = config.particleCount + config.twinkleCount + meteorCount;
+        const positions = new Float32Array(total * 3);
+        const velocities = new Float32Array(total * 3);
+        const colors = new Float32Array(total * 3);
+        const sizes = new Float32Array(total);
+        const types = new Float32Array(total);
+        const seeds = new Float32Array(total);
 
-        const Z_POS_MIN_LOCAL = -config.zRange;
-        const SPREAD_XY = config.spread;
+        const starPalette = [
+            new THREE.Color(0xffffff),
+            new THREE.Color(0x9fd4ff),
+            new THREE.Color(0xffb45f),
+        ];
+        const twinkleColor = new THREE.Color(0.75, 0.86, 1.0);
+        const white = starPalette[0];
 
-        for (let i = 0; i < config.particleCount; i++) {
-            const i3 = i * 3;
-            positions[i3] = (Math.random() - 0.5) * SPREAD_XY;
-            positions[i3 + 1] = (Math.random() - 0.5) * SPREAD_XY;
-            positions[i3 + 2] = Math.random() * Z_POS_MIN_LOCAL;
-            sizes[i] = Math.random() * 3.5 + 1.5;
-            
-            const baseVelocity = 0.002 * config.velocityMultiplier;
+        const setColor = (i: number, c: THREE.Color) => {
+            colors[i * 3] = c.r;
+            colors[i * 3 + 1] = c.g;
+            colors[i * 3 + 2] = c.b;
+        };
+
+        let idx = 0;
+        const baseVelocity = 0.002 * config.velocityMultiplier;
+        for (let i = 0; i < config.particleCount; i++, idx++) {
+            const i3 = idx * 3;
+            positions[i3 + 2] = -Math.random() * config.zRange;
             velocities[i3] = (Math.random() - 0.5) * baseVelocity;
             velocities[i3 + 1] = (Math.random() - 0.5) * baseVelocity;
             velocities[i3 + 2] = (0.015 + Math.random() * 0.02) * config.velocityMultiplier;
+            sizes[idx] = Math.random() * 2 + 0.5;
+            const roll = Math.random();
+            setColor(idx, roll < 0.8 ? starPalette[0] : roll < 0.92 ? starPalette[1] : starPalette[2]);
+            types[idx] = TYPE_STAR;
+            seeds[idx] = Math.random() * 100;
+        }
+
+        for (let i = 0; i < config.twinkleCount; i++, idx++) {
+            const i3 = idx * 3;
+            positions[i3] = (Math.random() - 0.5) * config.spread;
+            positions[i3 + 1] = (Math.random() - 0.5) * config.spread;
+            positions[i3 + 2] = -10 - Math.random() * config.zRange;
+            velocities[i3] = Math.random() * Math.PI * 2;
+            velocities[i3 + 1] = 0.0012 + Math.random() * 0.002;
+            sizes[idx] = Math.random() * 1.4 + 0.4;
+            setColor(idx, twinkleColor);
+            types[idx] = TYPE_TWINKLE;
+        }
+
+        const meteorAlphas = [1, 0.55, 0.25, 0.08];
+        const meteorSizes = [4, 3, 2, 1.2];
+        for (let i = 0; i < meteorCount; i++, idx++) {
+            velocities[idx * 3] = i;
+            velocities[idx * 3 + 1] = meteorAlphas[i];
+            sizes[idx] = meteorSizes[i];
+            setColor(idx, white);
+            types[idx] = TYPE_METEOR;
         }
 
         const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
-        geometry.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
-        
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('aVel', new THREE.BufferAttribute(velocities, 3));
+        geometry.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+        geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        geometry.setAttribute('aType', new THREE.BufferAttribute(types, 1));
+        geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+
+        const uniforms = {
+            uFrames: { value: 0 },
+            uTimeMs: { value: 0 },
+            uSpread: { value: config.spread },
+            uZRange: { value: config.zRange },
+            // Las estrellas se reciclan al pasar 10 unidades detrás de la cámara (sin scroll)
+            uZSpan: { value: config.zRange + CAMERA_Z + 10 - SCROLL_Z_MIN },
+            uMeteorFrom: { value: new THREE.Vector3() },
+            uMeteorTo: { value: new THREE.Vector3() },
+            uMeteorProgress: { value: 0 },
+            uMeteorFade: { value: 0 },
+            uWarp: { value: 0 },
+        };
+
         const material = new THREE.ShaderMaterial({
-            vertexShader: `
-                attribute float size;
-                void main() {
-                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-                    gl_PointSize = size * (90.0 / -mvPosition.z);
-                    gl_Position = projectionMatrix * mvPosition;
-                }
-            `,
-            fragmentShader: `
-                void main() {
-                    float dist = distance(gl_PointCoord, vec2(0.5));
-                    if (dist > 0.5) discard;
-                    gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0 - smoothstep(0.0, 0.5, dist));
-                }
-            `,
+            uniforms,
+            vertexShader,
+            fragmentShader,
             transparent: true,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
         });
 
-        const stars = new THREE.Points(geometry, material);
-        scene.add(stars);
+        const points = new THREE.Points(geometry, material);
+        points.frustumCulled = false;
+        scene.add(points);
 
-        let isVisible = true;
-        let lastFrameTime = -1;
-        let frameCount = 0;
-        let lastLogTime = performance.now();
+        // --- Nebulosa ---
+        const nebulaUniforms = { uTime: { value: 0 } };
+        let nebulaMesh: THREE.Mesh | null = null;
+        if (config.enableNebulaShader) {
+            const nebulaGeometry = new THREE.PlaneGeometry(95, 55, 1, 1);
+            const nebulaMaterial = new THREE.ShaderMaterial({
+                uniforms: nebulaUniforms,
+                vertexShader: `
+                    varying vec2 vUv;
+                    void main() {
+                        vUv = uv;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    varying vec2 vUv;
+                    float hash(vec2 p) {
+                        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+                    }
+                    float noise(vec2 p) {
+                        vec2 i = floor(p);
+                        vec2 f = fract(p);
+                        vec2 u = f * f * (3.0 - 2.0 * f);
+                        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+                    }
+                    void main() {
+                        vec2 uv = vUv - 0.5;
+                        float n1 = noise(vUv * 3.0 + uTime * 0.03);
+                        float n2 = noise(vUv * 7.0 - uTime * 0.02);
+                        float core = smoothstep(0.58, 0.05, length(uv * vec2(1.15, 0.75)));
+                        vec3 purple = vec3(0.45, 0.16, 0.9);
+                        vec3 blue = vec3(0.05, 0.38, 1.0);
+                        vec3 magenta = vec3(0.9, 0.12, 0.62);
+                        vec3 color = mix(purple, blue, n1);
+                        color = mix(color, magenta, n2 * 0.55);
+                        gl_FragColor = vec4(color, core * (0.08 + n1 * 0.07));
+                    }
+                `,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+            });
+            nebulaMesh = new THREE.Mesh(nebulaGeometry, nebulaMaterial);
+            nebulaMesh.position.z = -70;
+            scene.add(nebulaMesh);
+        }
 
-        const handleVisibilityChange = () => {
-            if (document.hidden) {
-                isVisible = false;
-                cancelAnimationFrame(animationId);
-            } else {
-                isVisible = true;
-                lastFrameTime = -1;
-                animate(performance.now());
+        // --- Meteoro (solo uniforms, sin asignaciones por frame) ---
+        let elapsedMs = 0;
+        let nextMeteorTime = 3500 + Math.random() * 4500;
+        let meteorStartTime = -1;
+
+        const spawnMeteor = () => {
+            const side = Math.random() > 0.5 ? 1 : -1;
+            const from = uniforms.uMeteorFrom.value;
+            from.set(side * (20 + Math.random() * 10), 12 + Math.random() * 8, -18 - Math.random() * 18);
+            uniforms.uMeteorTo.value.set(-side * (20 + Math.random() * 10), -10 - Math.random() * 8, from.z - 8);
+            meteorStartTime = elapsedMs;
+        };
+
+        const updateMeteor = () => {
+            if (meteorStartTime < 0) {
+                if (elapsedMs > nextMeteorTime) spawnMeteor();
+                else return;
+            }
+            const progress = Math.min((elapsedMs - meteorStartTime) / METEOR_DURATION, 1);
+            uniforms.uMeteorProgress.value = progress;
+            uniforms.uMeteorFade.value = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
+            if (progress >= 1) {
+                uniforms.uMeteorFade.value = 0;
+                meteorStartTime = -1;
+                nextMeteorTime = elapsedMs + 8000 + Math.random() * 1800;
             }
         };
-        document.addEventListener('visibilitychange', handleVisibilityChange);
 
         // --- Bucle de Animación ---
+        const targetFrameTime = 1000 / config.maxFPS;
+        let lastFrameTime = -1;
+        // Con prefers-reduced-motion el fondo queda estático (solo parallax del mouse)
+        const motionScale = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1;
+        // Warp: las estrellas aceleran según la velocidad del scroll
+        let travelFrames = 0;
+        let warp = 0;
+        let prevScroll = propsRef.current?.scrollProgress ?? 0;
+
         const animate = (time: number) => {
             animationId = requestAnimationFrame(animate);
+            if (!propsRef.current) return;
 
-            if (!propsRef.current || !isVisible) return;
-
-            const now = performance.now();
-            frameCount++;
-            if (now - lastLogTime > 5000) { // Log every 5 seconds
-                const fps = frameCount / ((now - lastLogTime) / 1000);
-                console.log(`[ThreeJSParticles] rAF Loop FPS: ${fps.toFixed(2)}`);
-                frameCount = 0;
-                lastLogTime = now;
+            if (lastFrameTime < 0) {
+                lastFrameTime = time;
+                return;
             }
-
-            const targetFrameTime = 1000 / config.maxFPS;
             const deltaTime = time - lastFrameTime;
+            // Tolerancia de 1 ms para no saltarse frames por jitter del rAF
+            if (deltaTime < targetFrameTime - 1) return;
+            lastFrameTime = deltaTime >= targetFrameTime ? time - (deltaTime % targetFrameTime) : time;
 
-            if (deltaTime < targetFrameTime) return;
-            
-            lastFrameTime = time;
-            const positionAttribute = geometry.attributes.position as THREE.BufferAttribute;
+            // Delta acotado: al volver de una pestaña oculta no hay saltos
+            const dt = Math.min(deltaTime, 100) * motionScale;
+            elapsedMs += dt;
 
-            const timeScale = deltaTime / 16.67;
-            for (let i = 0; i < config.particleCount; i++) {
-                const i3 = i * 3;
-                positionAttribute.array[i3] += velocities[i3] * timeScale;
-                positionAttribute.array[i3 + 1] += velocities[i3 + 1] * timeScale;
-                positionAttribute.array[i3 + 2] += velocities[i3 + 2] * timeScale;
-
-                if (stars.position.z + positionAttribute.array[i3 + 2] > camera.position.z + 10) {
-                    positionAttribute.array[i3 + 2] = -config.zRange - Math.random() * 0.2;
-                    positionAttribute.array[i3] = (Math.random() - 0.5) * config.spread;
-                    positionAttribute.array[i3 + 1] = (Math.random() - 0.5) * config.spread;
-                }
-            }
-            positionAttribute.needsUpdate = true;
-            
             const { mousePosition, scrollProgress } = propsRef.current;
-            const zMin = -6;
-            const zMax = 45;
+            const scrollSpeed = Math.abs(scrollProgress - prevScroll) / Math.max(deltaTime, 1) * 1000;
+            prevScroll = scrollProgress;
+            const warpTarget = Math.min(scrollSpeed * 22, 8);
+            warp += (warpTarget - warp) * (warpTarget > warp ? 0.25 : 0.06);
+            travelFrames += (dt / FRAME_MS) * (1 + warp);
 
-            stars.position.x = mousePosition.x * config.mouseMultiplier;
-            stars.position.y = -mousePosition.y * config.mouseMultiplier;
-            stars.position.z = zMin + (zMax - zMin) * scrollProgress;
+            uniforms.uFrames.value = travelFrames;
+            uniforms.uTimeMs.value = elapsedMs;
+            uniforms.uWarp.value = warp * motionScale;
+            nebulaUniforms.uTime.value = elapsedMs * 0.001;
+
+            if (config.enableMeteors && motionScale) updateMeteor();
+            points.position.set(
+                mousePosition.x * config.mouseMultiplier,
+                -mousePosition.y * config.mouseMultiplier,
+                SCROLL_Z_MIN + (SCROLL_Z_MAX - SCROLL_Z_MIN) * scrollProgress,
+            );
+            if (nebulaMesh) {
+                nebulaMesh.position.x = mousePosition.x * config.mouseMultiplier * 4;
+                nebulaMesh.position.y = -mousePosition.y * config.mouseMultiplier * 3;
+            }
 
             renderer.render(scene, camera);
         };
 
-        // --- Manejadores de Eventos ---
-        const handleResize = () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
+        const handleVisibilityChange = () => {
+            cancelAnimationFrame(animationId);
+            if (!document.hidden) {
+                lastFrameTime = -1;
+                animationId = requestAnimationFrame(animate);
+            }
+        };
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        // --- Resize con debounce; en móvil se ignoran los cambios de alto de la barra de URL ---
+        let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+        let lastWidth = window.innerWidth;
+        let lastHeight = window.innerHeight;
+        const applyResize = () => {
+            const width = window.innerWidth;
+            const height = window.innerHeight;
+            if (config.isMobile && width === lastWidth && Math.abs(height - lastHeight) < 150) return;
+            lastWidth = width;
+            lastHeight = height;
+            camera.aspect = width / height;
             camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setSize(width, height, false);
+        };
+        const handleResize = () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(applyResize, 150);
         };
         window.addEventListener('resize', handleResize, { passive: true });
-        
-        animate(0);
+
+        animationId = requestAnimationFrame(animate);
 
         // --- Limpieza ---
         return () => {
-            console.log('[ThreeJSParticles] 🧹 Component unmounted & Three.js resources cleaned up');
             cancelAnimationFrame(animationId);
+            clearTimeout(resizeTimer);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
             window.removeEventListener('resize', handleResize);
 
             scene.traverse(object => {
                 if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
-                    if (object.geometry) object.geometry.dispose();
-                    if (object.material) {
-                        if (Array.isArray(object.material)) {
-                            object.material.forEach(mat => mat.dispose());
-                        } else {
-                            object.material.dispose();
-                        }
-                    }
+                    object.geometry?.dispose();
+                    const mat = object.material;
+                    if (Array.isArray(mat)) mat.forEach(m => m.dispose());
+                    else mat?.dispose();
                 }
             });
             scene.clear();
@@ -204,7 +422,7 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
             renderer.dispose();
             renderer.forceContextLoss();
 
-            if (parentElement && renderer.domElement && parentElement.contains(renderer.domElement)) {
+            if (parentElement.contains(renderer.domElement)) {
                 parentElement.removeChild(renderer.domElement);
             }
         };
@@ -213,4 +431,4 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
     return <div ref={containerRef} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} />;
 };
 
-export default ThreeJSParticles; 
+export default ThreeJSParticles;

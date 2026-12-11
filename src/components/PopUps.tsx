@@ -18,14 +18,14 @@ const PopupBase: React.FC<PopupProps> = ({ isOpen, onClose, children, title }) =
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-sm bg-black/70"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
         >
           <motion.div
-            className="overflow-hidden relative p-4 sm:p-6 w-full max-w-md rounded-lg border shadow-xl bg-surface/90 border-border"
+            className="overflow-hidden relative p-4 sm:p-6 w-full max-w-md rounded-2xl border border-white/10 bg-[#0d0c1d]/95 shadow-2xl"
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
@@ -73,14 +73,14 @@ export const VideoPopup: React.FC<VideoPopupProps> = ({ isOpen, onClose, videoUr
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-sm bg-black/70"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
         >
           <motion.div
-            className="overflow-hidden relative w-full max-w-4xl rounded-lg border shadow-xl bg-surface/90 border-border"
+            className="overflow-hidden relative w-full max-w-4xl rounded-2xl border border-white/10 bg-[#0d0c1d]/95 shadow-2xl"
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}
@@ -150,14 +150,14 @@ export const ImagePopup: React.FC<ImagePopupProps> = ({ isOpen, onClose, imageUr
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-sm bg-black/70"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
         >
           <motion.div
-            className="overflow-hidden relative p-2 max-w-3xl max-h-[85vh] rounded-lg border shadow-xl bg-surface/90 border-border"
+            className="overflow-hidden relative p-2 max-w-3xl max-h-[85vh] rounded-2xl border border-white/10 bg-[#0d0c1d]/95 shadow-2xl"
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.9, opacity: 0 }}

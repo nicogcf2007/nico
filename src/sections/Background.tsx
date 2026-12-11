@@ -67,7 +67,6 @@ const Background = () => {
     const threeJsPropsRef = useRef<ThreeJSProps>({ mousePosition: { x: 0, y: 0 }, scrollProgress: 0 });
 
     useEffect(() => {
-        console.log('[Background] ✨ Component mounted & animations started');
         setMounted(true);
         const { current: data } = dataRef;
         data.isMobile = isMobile;
@@ -98,19 +97,7 @@ const Background = () => {
         window.addEventListener('mousemove', handleMouseMove, { passive: true });
         window.addEventListener('scroll', handleScroll, { passive: true });
 
-        let frameCount = 0;
-        let lastLogTime = performance.now();
-
         const ticker = () => {
-            frameCount++;
-            const now = performance.now();
-            if (now - lastLogTime > 5000) { // Log every 5 seconds
-                const fps = frameCount / ((now - lastLogTime) / 1000);
-                console.log(`[Background] GSAP Ticker FPS: ${fps.toFixed(2)}`);
-                frameCount = 0;
-                lastLogTime = now;
-            }
-
             const lerpFactor = 0.08;
             
             data.mouse.x += (data.mouse.targetX - data.mouse.x) * lerpFactor;
@@ -160,7 +147,6 @@ const Background = () => {
         gsap.ticker.add(ticker);
 
         return () => {
-            console.log('[Background] 🧹 Component unmounted & resources cleaned up');
             window.removeEventListener('mousemove', handleMouseMove);
             window.removeEventListener('scroll', handleScroll);
             gsap.ticker.remove(ticker);

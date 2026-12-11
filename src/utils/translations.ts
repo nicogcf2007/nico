@@ -5,11 +5,19 @@ export interface ExperienceDetail {
   responsibilities: readonly string[];
 }
 
+export interface EducationDetail {
+  degree: string;
+  institution: string;
+  date: string;
+  detail: string;
+}
+
 export interface Translations {
   nav: {
     projects: string;
     skills: string;
     about: string;
+    education: string;
     contact: string;
     resume: string;
     switchToEnglish: string;
@@ -43,6 +51,7 @@ export interface Translations {
     description: string;
     skillsTitle: string;
     experienceTitle: string;
+    missionReport: string;
     skillCategories: {
       webFrontend: string;
       appDevelopment: string; // Renombrada desde mobileDevelopment
@@ -59,6 +68,11 @@ export interface Translations {
     scrollToExplore: string;
     readMore: string;
     projectDetails: string;
+  };
+  education: {
+    title: string;
+    subtitle: string;
+    items: readonly EducationDetail[];
   };
   contact: {
     title: string;
@@ -89,6 +103,27 @@ export interface Translations {
   common: {
     backToTop: string;
   };
+  ui: {
+    available: string;
+    location: string;
+    tagline: readonly [string, string, string];
+    stats: readonly { value: string; label: string }[];
+    scroll: string;
+    projectsHeading: readonly [string, string];
+    projectsIntro: string;
+    privateCode: string;
+    aboutHeading: readonly [string, string];
+    aboutFacts: readonly { label: string; value: string }[];
+    stackTitle: string;
+    journeyTitle: string;
+    educationHeading: readonly [string, string];
+    contactHeading: readonly [string, string];
+    contactIntro: string;
+    copyEmail: string;
+    copied: string;
+    localTime: string;
+    stackBand: string;
+  };
 }
 
 export interface LanguageTranslations {
@@ -102,6 +137,7 @@ const translations: LanguageTranslations = {
       projects: "Projects",
       skills: "Skills",
       about: "About Me",
+      education: "Education",
       contact: "Contact",
       resume: "Resume",
       switchToEnglish: "Switch to English",
@@ -135,6 +171,7 @@ const translations: LanguageTranslations = {
       description: "Full stack developer with +3 years of experience creating innovative digital solutions. Specialized in web development, mobile apps, automation and AI. I have modernized financial platforms, developed real-time systems for currencies, implemented AI solutions and created tools that significantly optimize operational efficiency.",
       skillsTitle: "My Skills",
       experienceTitle: "Professional Experience",
+      missionReport: "Mission report",
       experienceDetails: [
         {
           role: "Professional Internship",
@@ -191,6 +228,24 @@ const translations: LanguageTranslations = {
       readMore: "Read More",
       projectDetails: "Project Details"
     },
+    education: {
+      title: "Academic Background",
+      subtitle: "Constellation of achievements",
+      items: [
+        {
+          degree: "Technologist in Software Analysis and Development",
+          institution: "SENA",
+          date: "2023 - 2025",
+          detail: "Practical software engineering training focused on analysis, implementation, testing and deployment."
+        },
+        {
+          degree: "Undergraduate Degree in Systems Engineering",
+          institution: "Universidad Nacional Abierta y a Distancia UNAD",
+          date: "2024 - Present",
+          detail: "Formal engineering path in progress, strengthening architecture, systems thinking and project delivery."
+        }
+      ]
+    },
     contact: {
       title: "Contact",
       name: "Name",
@@ -219,6 +274,35 @@ const translations: LanguageTranslations = {
     },
     common: {
       backToTop: "Back to Top"
+    },
+    ui: {
+      available: "Available for new projects",
+      location: "Colombia · Remote",
+      tagline: ["Full stack developer. I build digital products", "that actually work", "— from idea to deployment."],
+      stats: [
+        { value: "+3", label: "years of experience" },
+        { value: "Web · Mobile · AI", label: "focus areas" },
+        { value: "End-to-end", label: "frontend & backend" }
+      ],
+      scroll: "Scroll",
+      projectsHeading: ["Selected", "work"],
+      projectsIntro: "A selection of products I have designed and built — from financial platforms to AI-powered tools.",
+      privateCode: "Private code",
+      aboutHeading: ["Code with", "purpose"],
+      aboutFacts: [
+        { label: "Based in", value: "Colombia" },
+        { label: "Focus", value: "Full stack · AI" },
+        { label: "Languages", value: "Spanish · English" }
+      ],
+      stackTitle: "Stack",
+      journeyTitle: "Experience",
+      educationHeading: ["Academic", "background"],
+      contactHeading: ["Have a project", "in mind?"],
+      contactIntro: "I'm open to new opportunities, collaborations and freelance work. Let's build something great together.",
+      copyEmail: "Copy",
+      copied: "Copied",
+      localTime: "Local time",
+      stackBand: "Technologies I work with"
     }
   },
   es: {
@@ -226,6 +310,7 @@ const translations: LanguageTranslations = {
       projects: "Proyectos",
       skills: "Habilidades",
       about: "Sobre Mí",
+      education: "Formación",
       contact: "Contacto",
       resume: "Currículum",
       switchToEnglish: "Switch to English",
@@ -259,6 +344,7 @@ const translations: LanguageTranslations = {
       description: "Desarrollador full stack con +3 años de experiencia creando soluciones digitales innovadoras. Especializado en desarrollo web, apps móviles, automatización e IA. He modernizado plataformas financieras, desarrollado sistemas de tiempo real para divisas, implementado soluciones con IA y creado herramientas que optimizan significativamente la eficiencia operacional.",
       skillsTitle: "Mis Habilidades",
       experienceTitle: "Experiencia Profesional",
+      missionReport: "Informe de misión",
       experienceDetails: [
         {
           role: "Prácticas Profesionales",
@@ -315,6 +401,24 @@ const translations: LanguageTranslations = {
       readMore: "Leer Más",
       projectDetails: "Detalles del Proyecto"
     },
+    education: {
+      title: "Formación Académica",
+      subtitle: "Constelación de logros",
+      items: [
+        {
+          degree: "Tecnólogo en Análisis y Desarrollo de Software",
+          institution: "SENA",
+          date: "2023 - 2025",
+          detail: "Formación práctica en ingeniería de software orientada a análisis, implementación, pruebas y despliegue."
+        },
+        {
+          degree: "Pregrado en Ingeniería de Sistemas",
+          institution: "Universidad Nacional Abierta y a Distancia UNAD",
+          date: "2024 - en curso",
+          detail: "Ruta universitaria en progreso para fortalecer arquitectura, pensamiento sistémico y entrega de proyectos."
+        }
+      ]
+    },
     contact: {
       title: "Contacto",
       name: "Nombre",
@@ -343,6 +447,35 @@ const translations: LanguageTranslations = {
     },
     common: {
       backToTop: "Volver al Inicio"
+    },
+    ui: {
+      available: "Disponible para nuevos proyectos",
+      location: "Colombia · Remoto",
+      tagline: ["Desarrollador full stack. Construyo productos digitales", "que funcionan", "— de la idea al despliegue."],
+      stats: [
+        { value: "+3", label: "años de experiencia" },
+        { value: "Web · Mobile · IA", label: "áreas de enfoque" },
+        { value: "End-to-end", label: "frontend y backend" }
+      ],
+      scroll: "Desliza",
+      projectsHeading: ["Trabajo", "seleccionado"],
+      projectsIntro: "Una selección de productos que he diseñado y construido, desde plataformas financieras hasta herramientas con IA.",
+      privateCode: "Código privado",
+      aboutHeading: ["Código con", "propósito"],
+      aboutFacts: [
+        { label: "Ubicación", value: "Colombia" },
+        { label: "Enfoque", value: "Full stack · IA" },
+        { label: "Idiomas", value: "Español · Inglés" }
+      ],
+      stackTitle: "Stack",
+      journeyTitle: "Experiencia",
+      educationHeading: ["Formación", "académica"],
+      contactHeading: ["¿Tienes un proyecto", "en mente?"],
+      contactIntro: "Estoy abierto a nuevas oportunidades, colaboraciones y proyectos freelance. Construyamos algo grande juntos.",
+      copyEmail: "Copiar",
+      copied: "Copiado",
+      localTime: "Hora local",
+      stackBand: "Tecnologías con las que trabajo"
     }
   }
 } as const;

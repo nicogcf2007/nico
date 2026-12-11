@@ -1,0 +1,44 @@
+import React, { useRef } from 'react';
+import { GraduationCap } from 'lucide-react';
+import SectionHeading from '../components/SectionHeading';
+import { useLanguage } from '../hooks/useLanguage';
+import { useReveal } from '../hooks/useReveal';
+
+const Education: React.FC = () => {
+  const { t } = useLanguage();
+  const sectionRef = useRef<HTMLElement>(null);
+  useReveal(sectionRef);
+
+  return (
+    <section ref={sectionRef} id="education" className="relative py-24 md:py-32">
+      <div className="section-shell">
+        <SectionHeading index="03" label={t.nav.education} title={t.ui.educationHeading} />
+
+        <div className="mt-14 grid gap-5 md:grid-cols-2">
+          {t.education.items.map((item, index) => (
+            <article
+              key={item.degree}
+              data-reveal
+              data-reveal-delay={index * 0.08}
+              className="glass glass-hover group relative overflow-hidden rounded-2xl p-6 md:p-8"
+            >
+              <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-accent/20 opacity-0 blur-3xl transition-opacity duration-500 group-hover:opacity-100" />
+
+              <div className="relative">
+                <div className="flex items-start justify-between gap-4">
+                  <span className="chip">{item.date}</span>
+                  <GraduationCap className="text-accent-light" />
+                </div>
+                <h3 className="mt-8 text-balance text-2xl font-semibold text-white">{item.degree}</h3>
+                <p className="accent-serif mt-2 text-lg">{item.institution}</p>
+                <p className="mt-4 leading-relaxed text-text-secondary">{item.detail}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default Education;
