@@ -4,7 +4,10 @@
  * Cosmos: un único canvas WebGL fijo detrás de toda la página.
  * La página es un viaje por el sistema solar: cada elemento con `data-cam="<pose>"` es una parada
  * de cámara y el scroll interpola entre las paradas (ver poseFor). Poses:
- *   approach · overview · planet-<i> · overview-end · sun · belt · edge · deep
+ *   approach · overview · planet-<i> · overview-end · sun · belt · trajectory · academy · edge · deep
+ * Todo el contenido vive en la escena: proyectos = planetas (lunas = sus tecnologías),
+ * stack = asteroides con nombre del cinturón, experiencia = puntos de la órbita del cometa,
+ * estudios = lunas del planeta Academia y contacto = ondas de señal desde el sistema.
  * Un solo renderer para todo (antes había dos), resolución adaptativa según los FPS,
  * pausa con la pestaña oculta y shaders más baratos en móvil.
  */
@@ -13,7 +16,8 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { getProjects } from '../utils/projects';
 import { useLanguage } from '../hooks/useLanguage';
-import { PLANETS, ASTEROID_BELT, planetSide, type PlanetConfig } from '../utils/planets';
+import { PLANETS, ACADEMY, TRAJECTORY_ACCENT, ASTEROID_BELT, planetSide, type PlanetConfig } from '../utils/planets';
+import { STACK, STACK_SKILLS, TECH_EVENT, SIGNAL_EVENT, shortName, firstYear } from '../utils/stack';
 import { scrollToCentered, measureStops, journeyState, type CamStop } from '../utils/journey';
 
 const MAX_MOONS = 6;
@@ -34,6 +38,8 @@ const STOP_COLORS: Record<string, string> = {
   'overview-end': '#a5b4fc',
   sun: '#fbbf24',
   belt: '#c4b5fd',
+  trajectory: TRAJECTORY_ACCENT,
+  academy: ACADEMY.accent,
   edge: '#7dd3fc',
   deep: '#818cf8',
 };
@@ -68,6 +74,8 @@ interface MoonRig {
   pivot: THREE.Group;
   mesh: THREE.Mesh;
   orbitMat: THREE.LineBasicMaterial;
+  /** radio de la luna */
+  size: number;
   radius: number;
   speed: number;
   angle: number;
@@ -385,8 +393,13 @@ const MOON_FRAG = /* glsl */ `
 // ---------- Cinturón de asteroides ----------
 const BELT_VERT = /* glsl */ `
   uniform float uNear; uniform float uScale;
-  varying vec3 vN; varying vec3 vW;
+  varying vec3 vN; varying vec3 vW; varying vec3 vC;
   void main(){
+#ifdef USE_INSTANCING_COLOR
+    vC = instanceColor;
+#else
+    vC = vec3(1.0);
+#endif
 #ifdef USE_INSTANCING
     mat4 im = instanceMatrix;
 #else
@@ -402,15 +415,32 @@ const BELT_VERT = /* glsl */ `
 `;
 
 const BELT_FRAG = /* glsl */ `
-  uniform vec3 uTint; varying vec3 vN; varying vec3 vW;
+  uniform vec3 uTint; uniform float uEmit; varying vec3 vN; varying vec3 vW; varying vec3 vC;
   void main(){
     vec3 N = normalize(vN);
     vec3 L = normalize(-vW);
     float ndl = dot(N, L);
     vec3 V = normalize(cameraPosition - vW);
     float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5);
-    vec3 col = uTint * (0.3 + max(ndl, 0.0) * 1.0 + max(dot(N, V), 0.0) * 0.18) + vec3(1.0, 0.75, 0.5) * rim * max(ndl + 0.3, 0.0) * 0.35;
+    vec3 col = uTint * vC * (0.3 + max(ndl, 0.0) * 1.0 + max(dot(N, V), 0.0) * 0.18) + vec3(1.0, 0.75, 0.5) * rim * max(ndl + 0.3, 0.0) * 0.35;
+    col += vC * (uEmit + rim * uEmit * 2.0);
     gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// ---------- Señal de contacto: onda con frente nítido y estela suave ----------
+const SIGNAL_VERT = /* glsl */ `
+  varying vec2 vP;
+  void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+
+const SIGNAL_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uOpacity; varying vec2 vP;
+  void main(){
+    float r = length(vP);
+    float t = clamp((r - 0.82) / 0.18, 0.0, 1.0);
+    float a = t * t * t * (1.0 - smoothstep(0.985, 1.0, r)) * uOpacity;
+    gl_FragColor = vec4(uColor, a);
   }
 `;
 
@@ -538,8 +568,15 @@ const stopWeight = (k: number, value: number): number => {
 };
 
 const Cosmos = () => {
-  const { language } = useLanguage();
+  const { language, t: tr } = useLanguage();
   const projects = useMemo(() => getProjects(language), [language]);
+  const jobs = tr.about.experienceDetails;
+  const studies = tr.education.items;
+  const jobCount = jobs.length;
+  const studyCount = studies.length;
+  const techLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const jobLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const studyLabelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
@@ -610,6 +647,7 @@ const Cosmos = () => {
     const vAB = new THREE.Vector3();
     const vTmp = new THREE.Vector3();
     const vClose = new THREE.Vector3();
+    const vHud = new THREE.Vector3();
 
     // --- Intro al cargar (GSAP) ---
     const intro = {
@@ -703,10 +741,8 @@ const Cosmos = () => {
     sunGroup.add(bloom);
 
     // --- Planetas, anillos, nubes, atmósfera, lunas ---
-    const rigs: PlanetRig[] = [];
-    for (let i = 0; i < N; i++) {
-      const cfg = PLANETS[i];
-      const seedBase = i * 7.31 + 1.7;
+    // study = lunas de estudios: más grandes, órbitas amplias y lentas, casi en el ecuador
+    const buildRig = (cfg: PlanetConfig, seedBase: number, moonCount: number, angle: number, study: boolean): PlanetRig => {
       const pivot = new THREE.Group();
       const tiltG = new THREE.Group();
       tiltG.rotation.z = cfg.tilt;             // inclinación axial
@@ -782,17 +818,18 @@ const Cosmos = () => {
       const orbitMat = track(new THREE.LineBasicMaterial({ color: accent, transparent: true, opacity: 0, depthWrite: false }));
       system.add(new THREE.LineLoop(track(new THREE.BufferGeometry().setFromPoints(orbitPts)), orbitMat));
 
-      // Lunas = tecnologías del proyecto
+      // Lunas: tecnologías del proyecto, o estudios en la Academia
       const moons: MoonRig[] = [];
-      const techs = projectsRef.current[i].technologies.slice(0, MAX_MOONS);
-      techs.forEach((_, m) => {
+      for (let m = 0; m < moonCount; m++) {
         const sd = seedBase + m * 13.7 + 3.1;
-        const frac = techs.length > 1 ? m / (techs.length - 1) : 0.3;
-        const orbitR = cfg.radius * (1.9 + frac * 1.5 + (hash01(sd) - 0.5) * 0.12);
-        const moonR = cfg.radius * (0.09 + hash01(sd + 1) * 0.09);
-        const incl = (hash01(sd + 2) - 0.5) * 1.0;
-        const speed = (0.5 + hash01(sd + 3) * 0.6) * (hash01(sd + 4) > 0.5 ? 1 : -1);
-        const angle = hash01(sd + 5) * Math.PI * 2;
+        const frac = moonCount > 1 ? m / (moonCount - 1) : 0.3;
+        const orbitR = study
+          ? cfg.radius * (2.3 + frac * 1.15)
+          : cfg.radius * (1.9 + frac * 1.5 + (hash01(sd) - 0.5) * 0.12);
+        const moonR = study ? cfg.radius * (0.2 + 0.05 * m) : cfg.radius * (0.09 + hash01(sd + 1) * 0.09);
+        const incl = (hash01(sd + 2) - 0.5) * (study ? 0.3 : 1.0);
+        const speed = study ? 0.34 - m * 0.08 : (0.5 + hash01(sd + 3) * 0.6) * (hash01(sd + 4) > 0.5 ? 1 : -1);
+        const mAngle = study ? m * Math.PI + 0.9 : hash01(sd + 5) * Math.PI * 2;
 
         const mp = new THREE.Group();
         mp.rotation.x = incl;
@@ -800,7 +837,7 @@ const Cosmos = () => {
         const moonMat = track(new THREE.ShaderMaterial({
           defines: DEF,
           uniforms: {
-            uTint: { value: new THREE.Color('#9b97a8').lerp(new THREE.Color(cfg.c), 0.35) },
+            uTint: { value: new THREE.Color('#9b97a8').lerp(new THREE.Color(cfg.c), study ? 0.6 : 0.35) },
             uSeed: { value: sd },
           },
           vertexShader: PLANET_VERT, fragmentShader: MOON_FRAG,
@@ -813,19 +850,27 @@ const Cosmos = () => {
           const t = (k / 96) * Math.PI * 2;
           mPts.push(new THREE.Vector3(Math.cos(t) * orbitR, 0, Math.sin(t) * orbitR));
         }
-        const mOrbitMat = track(new THREE.LineBasicMaterial({ color: cfg.c, transparent: true, opacity: 0.05, depthWrite: false }));
+        const mOrbitMat = track(new THREE.LineBasicMaterial({ color: study ? cfg.accent : cfg.c, transparent: true, opacity: 0.05, depthWrite: false }));
         mp.add(new THREE.LineLoop(track(new THREE.BufferGeometry().setFromPoints(mPts)), mOrbitMat));
 
-        moons.push({ pivot: mp, mesh: moonMesh, orbitMat: mOrbitMat, radius: orbitR, speed, angle });
-      });
+        moons.push({ pivot: mp, mesh: moonMesh, orbitMat: mOrbitMat, size: moonR, radius: orbitR, speed, angle: mAngle });
+      }
 
       const pop = { v: reduced ? 1 : 0.001 };
       pops.push(pop);
-      rigs.push({
+      return {
         cfg, pivot, mesh, mat, rot, atmoMat, cloud, cloudMat, ringMat,
-        orbitMat, accent, moons, angle: i * 1.9 + 0.6, hover: 0, focus: 0, pop,
-      });
+        orbitMat, accent, moons, angle, hover: 0, focus: 0, pop,
+      };
+    };
+    const rigs: PlanetRig[] = [];
+    for (let i = 0; i < N; i++) {
+      const moonCount = Math.min(projectsRef.current[i].technologies.length, MAX_MOONS);
+      rigs.push(buildRig(PLANETS[i], i * 7.31 + 1.7, moonCount, i * 1.9 + 0.6, false));
     }
+    // Planeta Academia: sus lunas son los estudios
+    const academy = buildRig(ACADEMY, 41.3, studyCount, 4.4, true);
+    const allRigs = [...rigs, academy];
     const meshes = rigs.map((r) => r.mesh);
 
     // --- Cinturón de asteroides (InstancedMesh con roca irregular) ---
@@ -843,7 +888,7 @@ const Cosmos = () => {
       rockGeo.computeVertexNormals();
     }
     const beltMat = track(new THREE.ShaderMaterial({
-      uniforms: { uTint: { value: new THREE.Color('#a49cc9') }, uNear: { value: 4.5 }, uScale: { value: 1 } },
+      uniforms: { uTint: { value: new THREE.Color('#a49cc9') }, uNear: { value: 4.5 }, uScale: { value: 1 }, uEmit: { value: 0 } },
       vertexShader: BELT_VERT, fragmentShader: BELT_FRAG,
     }));
     const belt = new THREE.InstancedMesh(rockGeo, beltMat, beltCount);
@@ -861,7 +906,68 @@ const Cosmos = () => {
     }
     belt.instanceMatrix.needsUpdate = true;
     belt.frustumCulled = false;
-    system.add(belt);
+    const beltGroup = new THREE.Group();   // gira entero: cinturón + tecnologías
+    beltGroup.add(belt);
+    system.add(beltGroup);
+
+    // --- Stack: cada tecnología es un asteroide con nombre, agrupadas por categoría a lo largo del cinturón ---
+    const TECH_A0 = 4.25;      // ángulo (local del cinturón) del primer grupo
+    const TECH_STEP = 0.34;    // separación entre grupos
+    const techCount = STACK_SKILLS.length;
+    const techMat = track(new THREE.ShaderMaterial({
+      uniforms: { uTint: { value: new THREE.Color('#ffffff') }, uNear: { value: 3.0 }, uScale: { value: 1 }, uEmit: { value: 0.16 } },
+      vertexShader: BELT_VERT, fragmentShader: BELT_FRAG,
+    }));
+    const techRocks = new THREE.InstancedMesh(rockGeo, techMat, techCount);
+    techRocks.frustumCulled = false;
+    const techBase = STACK_SKILLS.map((sk, idx) => {
+      const group = STACK[sk.group];
+      const n = group.skills.length;
+      const j = group.skills.indexOf(sk.name);
+      const sd = idx * 3.17 + 9.1;
+      // En diagonal (más lejos y más alto según el orden): las etiquetas nunca se pisan
+      const q = (j + 0.5) / n - 0.5;
+      const a = TECH_A0 + sk.group * TECH_STEP + q * 0.3;
+      const r = (j % 2 ? ASTEROID_BELT.inner + 0.45 : ASTEROID_BELT.outer - 0.45) + (hash01(sd) - 0.5) * 0.15;
+      return {
+        group: sk.group,
+        pos: new THREE.Vector3(Math.cos(a) * r, q * 1.6 + (hash01(sd + 1) - 0.5) * 0.06, Math.sin(a) * r),
+        rx: hash01(sd + 2) * Math.PI,
+        ry: hash01(sd + 3) * Math.PI,
+        spin: (0.25 + hash01(sd + 4) * 0.4) * (hash01(sd + 5) > 0.5 ? 1 : -1),
+        size: 0.12 + hash01(sd + 6) * 0.05,
+        color: new THREE.Color(sk.color),
+        glow: 0,
+        hover: 0,
+      };
+    });
+    const techCol = new THREE.Color();
+    const BELT_TINT_REL = new THREE.Color('#a49cc9');
+    techBase.forEach((tb, idx) => {
+      dummy.position.copy(tb.pos);
+      dummy.rotation.set(tb.rx, tb.ry, 0);
+      dummy.scale.setScalar(tb.size);
+      dummy.updateMatrix();
+      techRocks.setMatrixAt(idx, dummy.matrix);
+      techRocks.setColorAt(idx, techCol.copy(tb.color).multiplyScalar(0.5));
+    });
+    beltGroup.add(techRocks);
+    let techHover = -1;
+    let groupHover = -1;
+    const onTech = (e: Event) => {
+      const name = (e as CustomEvent<string | null>).detail;
+      if (!name) {
+        techHover = -1;
+        groupHover = -1;
+      } else if (name.startsWith('group:')) {
+        groupHover = Number(name.slice(6));
+        techHover = -1;
+      } else {
+        techHover = STACK_SKILLS.findIndex((sk) => sk.name === name);
+        groupHover = techHover >= 0 ? STACK_SKILLS[techHover].group : -1;
+      }
+    };
+    window.addEventListener(TECH_EVENT, onTech);
 
     // --- Cometa ---
     const comet = new THREE.Group();
@@ -905,6 +1011,58 @@ const Cosmos = () => {
     let cometM = 2.6;   // anomalía media inicial: entrando hacia el sol
     const cometWorld = new THREE.Vector3();
     const cometVel = new THREE.Vector3(0, 0, 1);
+    const ellipseAt = (E: number, out: THREE.Vector3): THREE.Vector3 =>
+      out.set(cometOrbit.a * (Math.cos(E) - cometOrbit.e), 0, cometB * Math.sin(E));
+
+    // --- Trayectoria: la órbita del cometa es la experiencia; cada empleo, un punto del arco cerca del perihelio ---
+    // Empleos del más reciente (E > 0, más adelante en el sentido del movimiento) al más antiguo
+    const JOB_SPAN = 0.75;
+    const jobE = (k: number) => (jobCount > 1 ? JOB_SPAN - (2 * JOB_SPAN * k) / (jobCount - 1) : 0);
+    const trajColor = new THREE.Color(TRAJECTORY_ACCENT);
+    const orbitLinePts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 256; k++) orbitLinePts.push(ellipseAt((k / 256) * Math.PI * 2, new THREE.Vector3()));
+    const cometOrbitMat = track(new THREE.LineBasicMaterial({ color: trajColor, transparent: true, opacity: 0, depthWrite: false }));
+    comet.add(new THREE.LineLoop(track(new THREE.BufferGeometry().setFromPoints(orbitLinePts)), cometOrbitMat));
+    const arcPts: THREE.Vector3[] = [];
+    for (let k = 0; k <= 96; k++) arcPts.push(ellipseAt(-JOB_SPAN - 0.15 + ((2 * JOB_SPAN + 0.3) * k) / 96, new THREE.Vector3()));
+    const arcMat = track(new THREE.LineBasicMaterial({ color: trajColor, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    comet.add(new THREE.Line(track(new THREE.BufferGeometry().setFromPoints(arcPts)), arcMat));
+    const markerTex = track(makeGlowTexture([[0, 'rgba(255,247,237,1)'], [0.18, 'rgba(253,186,116,0.8)'], [0.5, 'rgba(251,146,60,0.16)'], [1, 'rgba(251,146,60,0)']]));
+    const jobMarkers = Array.from({ length: jobCount }, (_, k) => {
+      const mat = track(new THREE.SpriteMaterial({ map: markerTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+      const sprite = new THREE.Sprite(mat);
+      ellipseAt(jobE(k), sprite.position);
+      comet.add(sprite);
+      return { sprite, mat, glow: 0 };
+    });
+
+    // --- Señal (contacto): ondas que se expanden por el plano del sistema ---
+    const signalGeo = track(new THREE.RingGeometry(0.82, 1, isMobile ? 96 : 160, 1));
+    const pulses = Array.from({ length: 3 }, () => {
+      const mat = track(new THREE.ShaderMaterial({
+        uniforms: { uColor: { value: new THREE.Color('#7dd3fc') }, uOpacity: { value: 0 } },
+        vertexShader: SIGNAL_VERT, fragmentShader: SIGNAL_FRAG,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }));
+      const mesh = new THREE.Mesh(signalGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      system.add(mesh);
+      return { mesh, mat, age: -1 };
+    });
+    let pulseIdx = 0;
+    let lastPulse = -10;
+    let clock = 0;   // reloj de la escena (también para las ondas lanzadas desde la interfaz)
+    const firePulse = () => {
+      if (reduced || clock - lastPulse < 0.4) return;
+      lastPulse = clock;
+      const p = pulses[pulseIdx];
+      pulseIdx = (pulseIdx + 1) % pulses.length;
+      p.age = 0;
+      p.mesh.visible = true;
+    };
+    window.addEventListener(SIGNAL_EVENT, firePulse);
+
     const placeComet = () => {
       // Kepler: E - e·sinE = M (Newton, 4 iteraciones)
       let E = cometM;
@@ -948,23 +1106,28 @@ const Cosmos = () => {
       out.pos.set(dist * Math.cos(el) * Math.sin(az), dist * Math.sin(el), dist * Math.cos(el) * Math.cos(az));
     };
 
-    const computeFocus = (i: number, out: Pose) => {
-      const rig = rigs[i];
+    // Índices continuos (0..n-1) del bloque que se está leyendo: grupo del stack, empleo, estudio
+    let techA = 0;
+    let jobS = 0;
+    let studyS = 0;
+
+    const computeFocusRig = (rig: PlanetRig, side: 'left' | 'right', distK: number, out: Pose, spin = 0) => {
       const portrait = camera.aspect < 1;
       rig.pivot.getWorldPosition(vT);
-      const dist = rig.cfg.radius * (portrait ? 11.5 : 9.5) + (rig.cfg.ring ? rig.cfg.radius * 1.5 : 0);
+      const dist = rig.cfg.radius * (portrait ? distK * 1.21 : distK) + (rig.cfg.ring ? rig.cfg.radius * 1.5 : 0);
       // Desde el lado del sol, girado ~62° alrededor de Y: iluminación 3/4 con terminador visible
       vDir.set(-vT.x, 0, -vT.z);
       if (vDir.lengthSq() < 1e-6) vDir.set(0, 0, 1);
       else vDir.normalize();
-      vDir.applyAxisAngle(WORLD_UP, planetSide(i) === 'left' ? 1.08 : -1.08);
+      vDir.applyAxisAngle(WORLD_UP, (side === 'left' ? 1.08 : -1.08) + spin);
       const el = 0.32;
       out.pos.copy(vT).addScaledVector(vDir, dist * Math.cos(el));
       out.pos.y += dist * Math.sin(el);
       out.fov = portrait ? 56 : 38;
       // Retrato: planeta arriba (~32 % desde arriba); apaisado: planeta en su mitad (~28 % del borde)
-      aim(out, vT, portrait ? 0 : planetSide(i) === 'left' ? -0.42 : 0.42, portrait ? 0.36 : 0);
+      aim(out, vT, portrait ? 0 : side === 'left' ? -0.42 : 0.42, portrait ? 0.36 : 0);
     };
+    const computeFocus = (i: number, out: Pose) => computeFocusRig(rigs[i], planetSide(i), 9.5, out);
 
     // drift: desplazamiento crudo respecto a la parada (-1..1): movimiento lento mientras se lee
     const poseFor = (key: string, drift: number, out: Pose) => {
@@ -993,22 +1156,41 @@ const Cosmos = () => {
           return;
         }
         case 'belt': {
-          // Vuelo rasante por fuera del cinturón, avanzando con el scroll
+          // Vuelo rasante por fuera del cinturón: recorre los grupos de tecnologías al ritmo de la lista
+          // (el ángulo compensa el giro del cinturón para seguir a sus rocas)
           out.fov = portrait ? 60 : 44;
-          const phi = 3.7 + d * 0.5;
+          const phi = TECH_A0 - 0.55 + techA * TECH_STEP + d * 0.05 - beltGroup.rotation.y;
           const rc = ASTEROID_BELT.outer + (portrait ? 1.6 : 1.1);
           out.pos.set(Math.cos(phi) * rc, portrait ? 1.3 : 0.75, Math.sin(phi) * rc);
           const ahead = phi + 0.55;
           const rb = (ASTEROID_BELT.inner + ASTEROID_BELT.outer) / 2;
           vP.set(Math.cos(ahead) * rb, 0, Math.sin(ahead) * rb);
-          aim(out, vP, portrait ? 0 : 0.3, portrait ? 0.22 : 0.05);
+          aim(out, vP, portrait ? 0 : 0.3, portrait ? 0.42 : 0.05);
           return;
         }
+        case 'trajectory': {
+          // Sobre el arco del cometa, siguiendo el empleo que se está leyendo
+          out.fov = portrait ? 56 : 40;
+          const E = JOB_SPAN - (2 * JOB_SPAN * jobS) / Math.max(1, jobCount - 1) + d * 0.04;
+          ellipseAt(E, vP);
+          vDir.copy(vP).normalize();                                                  // hacia fuera del sol
+          vF.set(-cometOrbit.a * Math.sin(E), 0, cometB * Math.cos(E)).normalize();   // sentido del movimiento
+          vT.copy(vP).addScaledVector(vDir, portrait ? 12 : 10).addScaledVector(vF, portrait ? -7 : -6);
+          vT.y += portrait ? 7 : 5;                                                   // oblicua, por encima del plano orbital
+          vT.applyMatrix4(comet.matrixWorld);
+          vP.applyMatrix4(comet.matrixWorld);
+          out.pos.copy(vT);
+          aim(out, vP, portrait ? 0 : 0.36, portrait ? 0.5 : 0.04);
+          return;
+        }
+        case 'academy':
+          computeFocusRig(academy, 'right', 13, out, d * 0.3);   // gira despacio alrededor mientras se lee
+          return;
         case 'edge': {
           // Confín: el sistema casi de canto, pequeño y bajo, con el cometa cruzando
           out.fov = portrait ? 56 : 38;
-          orbitCam(out, portrait ? 90 : 58, 0.95 + d * 0.3, 0.06);
-          aim(out, ORIGIN, 0, portrait ? -0.86 : -0.8);
+          orbitCam(out, portrait ? 90 : 58, 0.95 + d * 0.3, 0.16);   // algo elevada: las ondas de señal se ven como elipses
+          aim(out, ORIGIN, 0, portrait ? -0.86 : -0.88);
           return;
         }
         case 'deep': {
@@ -1049,11 +1231,37 @@ const Cosmos = () => {
     // --- Paradas del viaje (medidas desde el DOM) ---
     let stops: CamStop[] = [];
     let anchors: (HTMLElement | null)[] = [];
+    let techRows: number[] = [];
+    let jobRows: number[] = [];
+    let studyRows: number[] = [];
+    let jobAnchors: HTMLElement[] = [];
+    let studyAnchors: HTMLElement[] = [];
+    // tops: en retrato se usa el inicio de cada bloque (la escena se ve en el hueco previo)
+    const rowCentres = (sel: string, tops = false): number[] =>
+      Array.from(document.querySelectorAll<HTMLElement>(sel)).map((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top + window.scrollY + (tops ? 0 : r.height / 2);
+      });
     let measureQueued = false;
     const measure = () => {
       measureQueued = false;
       stops = measureStops();
       anchors = rigs.map((_, i) => document.querySelector<HTMLElement>(`[data-cam="planet-${i}"] [data-anchor]`));
+      techRows = rowCentres('[data-cam="belt"] [data-track]');
+      const portraitRows = camera.aspect < 1;
+      jobRows = rowCentres('[data-cam="trajectory"] [data-track]', portraitRows);
+      studyRows = rowCentres('[data-cam="academy"] [data-track]', portraitRows);
+      jobAnchors = Array.from(document.querySelectorAll<HTMLElement>('[data-cam="trajectory"] [data-anchor]'));
+      studyAnchors = Array.from(document.querySelectorAll<HTMLElement>('[data-cam="academy"] [data-anchor]'));
+    };
+    /** Posición continua del centro de la ventana entre los centros de las filas (0..n-1). */
+    const trackIndex = (centres: number[], vc: number): number => {
+      const n = centres.length;
+      if (n < 2 || vc <= centres[0]) return 0;
+      if (vc >= centres[n - 1]) return n - 1;
+      let j = 0;
+      while (j < n - 2 && vc >= centres[j + 1]) j++;
+      return j + (vc - centres[j]) / Math.max(1, centres[j + 1] - centres[j]);
     };
     const queueMeasure = () => {
       if (measureQueued) return;
@@ -1066,79 +1274,116 @@ const Cosmos = () => {
     window.addEventListener('resize', queueMeasure);
     const lateMeasures = [600, 2000, 5000].map((ms) => window.setTimeout(queueMeasure, ms));
 
-    // --- HUD de foco: retícula alrededor del planeta y línea guía hasta su texto ---
-    const hud = hudRef.current;
-    const hudRing = hud?.querySelector<SVGCircleElement>('[data-hud="ring"]') ?? null;
-    const hudTicks = hud?.querySelector<SVGCircleElement>('[data-hud="ticks"]') ?? null;
-    const hudLead = hud?.querySelector<SVGPolylineElement>('[data-hud="lead"]') ?? null;
-    const hudDot = hud?.querySelector<SVGCircleElement>('[data-hud="dot"]') ?? null;
-    let hudShown = false;
-    let hudAccent = '';
-    const hideHud = () => {
-      if (!hudShown || !hud) return;
-      hud.style.opacity = '0';
-      hudShown = false;
+    // --- HUD: retículas sobre los cuerpos enfocados y líneas guía hasta su texto ([data-anchor]) ---
+    interface HudSlot {
+      g: SVGGElement;
+      ring: SVGCircleElement;
+      ticks: SVGCircleElement;
+      lead: SVGPolylineElement;
+      dot: SVGCircleElement;
+      shown: boolean;
+      color: string;
+      leadOp: string;
+    }
+    const hudSlots: HudSlot[] = [];
+    hudRef.current?.querySelectorAll<SVGGElement>('[data-slot]').forEach((g) => {
+      const ring = g.querySelector<SVGCircleElement>('[data-hud="ring"]');
+      const ticks = g.querySelector<SVGCircleElement>('[data-hud="ticks"]');
+      const lead = g.querySelector<SVGPolylineElement>('[data-hud="lead"]');
+      const dot = g.querySelector<SVGCircleElement>('[data-hud="dot"]');
+      if (ring && ticks && lead && dot) hudSlots.push({ g, ring, ticks, lead, dot, shown: false, color: '', leadOp: '' });
+    });
+    interface HudReq { pos: THREE.Vector3; radius: number; anchor: HTMLElement | null; w: number; color: string }
+    const hudReqs: HudReq[] = hudSlots.map(() => ({ pos: new THREE.Vector3(), radius: 1, anchor: null, w: 0, color: '#ffffff' }));
+    const hudRects: (DOMRect | null)[] = hudSlots.map(() => null);
+    let hudUsed = 0;
+    const requestHud = (pos: THREE.Vector3, radius: number, anchor: HTMLElement | null, w: number, color: string) => {
+      if (hudUsed >= hudReqs.length || w < 0.01) return;
+      const r = hudReqs[hudUsed++];
+      r.pos.copy(pos);
+      r.radius = radius;
+      r.anchor = anchor;
+      r.w = w;
+      r.color = color;
     };
-    const updateHud = (i: number, w: number, time: number) => {
-      const anchor = anchors[i];
-      if (!hud || !hudRing || !hudTicks || !hudLead || !hudDot || !anchor || w < 0.01) {
-        hideHud();
-        return;
+    const hideSlot = (slot: HudSlot) => {
+      if (!slot.shown) return;
+      slot.g.style.opacity = '0';
+      slot.shown = false;
+    };
+    const flushHud = (time: number) => {
+      // Primero todas las lecturas de layout y después las escrituras (sin reflujos forzados)
+      for (let n = 0; n < hudUsed; n++) hudRects[n] = hudReqs[n].anchor ? hudReqs[n].anchor!.getBoundingClientRect() : null;
+      for (let n = 0; n < hudSlots.length; n++) {
+        const slot = hudSlots[n];
+        const req = hudReqs[n];
+        if (n >= hudUsed || !inFront(req.pos)) {
+          hideSlot(slot);
+          continue;
+        }
+        vCam.setFromMatrixColumn(camera.matrixWorld, 0);
+        v.copy(req.pos).project(camera);
+        vTmp.copy(req.pos).addScaledVector(vCam, req.radius).project(camera);
+        const cx = (v.x * 0.5 + 0.5) * size.w;
+        const cy = (-v.y * 0.5 + 0.5) * size.h;
+        const rpx = Math.hypot((vTmp.x - v.x) * 0.5 * size.w, (vTmp.y - v.y) * 0.5 * size.h);
+        const ringR = rpx * 1.18 + 10;
+        const tickR = ringR + 12;
+        const k = smootherstep(Math.min(1, req.w));
+        const ringC = Math.PI * 2 * ringR;
+        slot.ring.setAttribute('cx', cx.toFixed(1));
+        slot.ring.setAttribute('cy', cy.toFixed(1));
+        slot.ring.setAttribute('r', ringR.toFixed(1));
+        slot.ring.style.strokeDasharray = `${ringC}`;
+        slot.ring.style.strokeDashoffset = `${ringC * (1 - k)}`;
+        const tickC = Math.PI * 2 * tickR;
+        slot.ticks.setAttribute('cx', cx.toFixed(1));
+        slot.ticks.setAttribute('cy', cy.toFixed(1));
+        slot.ticks.setAttribute('r', tickR.toFixed(1));
+        slot.ticks.style.strokeDasharray = `5 ${(tickC / 8 - 5).toFixed(2)}`;
+        slot.ticks.setAttribute('transform', `rotate(${(((time * 9) + n * 40) % 360).toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})`);
+
+        // Línea guía: solo hacia anclas visibles (se desvanece junto a los bordes de la ventana)
+        const ar = hudRects[n];
+        let leadVis = 0;
+        if (ar && (ar.width > 0 || ar.height > 0)) {
+          const ax = ar.left + ar.width / 2;
+          const ay = ar.top + ar.height / 2;
+          leadVis = THREE.MathUtils.clamp(Math.min(ay - 64, size.h - 24 - ay) / 90, 0, 1);
+          if (leadVis > 0) {
+            const dx = ax - cx;
+            const dy = ay - cy;
+            const d = Math.max(1, Math.hypot(dx, dy));
+            const sx = cx + (dx / d) * (tickR + 6);
+            const sy = cy + (dy / d) * (tickR + 6);
+            // Tramo final recto hacia el texto (horizontal en escritorio, vertical en móvil)
+            const horiz = Math.abs(dx) > Math.abs(dy);
+            const ex = horiz ? ax - Math.sign(dx) * 40 : ax;
+            const ey = horiz ? ay : ay - Math.sign(dy) * 40;
+            const tx = horiz ? ax - Math.sign(dx) * 9 : ax;
+            const ty = horiz ? ay : ay - Math.sign(dy) * 9;
+            const leadLen = Math.hypot(ex - sx, ey - sy) + Math.hypot(tx - ex, ty - ey);
+            slot.lead.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`);
+            slot.lead.style.strokeDasharray = `${leadLen}`;
+            slot.lead.style.strokeDashoffset = `${leadLen * (1 - k)}`;
+            slot.dot.setAttribute('cx', sx.toFixed(1));
+            slot.dot.setAttribute('cy', sy.toFixed(1));
+          }
+        }
+        const leadOp = leadVis.toFixed(2);
+        if (slot.leadOp !== leadOp) {
+          slot.leadOp = leadOp;
+          slot.lead.style.opacity = leadOp;
+          slot.dot.style.opacity = leadOp;
+        }
+        if (slot.color !== req.color) {
+          slot.color = req.color;
+          slot.g.style.color = req.color;
+        }
+        slot.g.style.opacity = String(Math.min(1, req.w * 1.4));
+        slot.shown = true;
       }
-      const ar = anchor.getBoundingClientRect();
-      if (ar.width === 0 && ar.height === 0) {
-        hideHud();
-        return;
-      }
-      const rig = rigs[i];
-      rig.mesh.getWorldPosition(v);
-      vCam.setFromMatrixColumn(camera.matrixWorld, 0);
-      vTmp.copy(v).addScaledVector(vCam, rig.cfg.radius * 1.12 * (1 + rig.hover * 0.22));
-      v.project(camera);
-      vTmp.project(camera);
-      const cx = (v.x * 0.5 + 0.5) * size.w;
-      const cy = (-v.y * 0.5 + 0.5) * size.h;
-      const rpx = Math.hypot((vTmp.x - v.x) * 0.5 * size.w, (vTmp.y - v.y) * 0.5 * size.h);
-      const ringR = rpx * 1.18 + 10;
-      const tickR = ringR + 12;
-      const ax = ar.left + ar.width / 2;
-      const ay = ar.top + ar.height / 2;
-      const dx = ax - cx;
-      const dy = ay - cy;
-      const d = Math.max(1, Math.hypot(dx, dy));
-      const sx = cx + (dx / d) * (tickR + 6);
-      const sy = cy + (dy / d) * (tickR + 6);
-      // Tramo final recto hacia el texto (horizontal en escritorio, vertical en móvil)
-      const horiz = Math.abs(dx) > Math.abs(dy);
-      const ex = horiz ? ax - Math.sign(dx) * 40 : ax;
-      const ey = horiz ? ay : ay - Math.sign(dy) * 40;
-      const tx = horiz ? ax - Math.sign(dx) * 9 : ax;
-      const ty = horiz ? ay : ay - Math.sign(dy) * 9;
-      const k = smootherstep(Math.min(1, w));
-      const leadLen = Math.hypot(ex - sx, ey - sy) + Math.hypot(tx - ex, ty - ey);
-      hudLead.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`);
-      hudLead.style.strokeDasharray = `${leadLen}`;
-      hudLead.style.strokeDashoffset = `${leadLen * (1 - k)}`;
-      const ringC = Math.PI * 2 * ringR;
-      hudRing.setAttribute('cx', cx.toFixed(1));
-      hudRing.setAttribute('cy', cy.toFixed(1));
-      hudRing.setAttribute('r', ringR.toFixed(1));
-      hudRing.style.strokeDasharray = `${ringC}`;
-      hudRing.style.strokeDashoffset = `${ringC * (1 - k)}`;
-      const tickC = Math.PI * 2 * tickR;
-      hudTicks.setAttribute('cx', cx.toFixed(1));
-      hudTicks.setAttribute('cy', cy.toFixed(1));
-      hudTicks.setAttribute('r', tickR.toFixed(1));
-      hudTicks.style.strokeDasharray = `5 ${(tickC / 8 - 5).toFixed(2)}`;
-      hudTicks.setAttribute('transform', `rotate(${((time * 9) % 360).toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})`);
-      hudDot.setAttribute('cx', sx.toFixed(1));
-      hudDot.setAttribute('cy', sy.toFixed(1));
-      if (hudAccent !== rig.cfg.accent) {
-        hudAccent = rig.cfg.accent;
-        hud.style.color = hudAccent;
-      }
-      hud.style.opacity = String(Math.min(1, w * 1.4));
-      hudShown = true;
+      hudUsed = 0;
     };
 
     // --- Luz de la escena ---
@@ -1322,10 +1567,16 @@ const Cosmos = () => {
       let overW = 0;
       let beltW = 0;
       let sunW = 0;
+      let trajW = 0;
+      let acadW = 0;
+      let edgeW = 0;
       const weigh = (key: string, w: number) => {
         if (key === 'overview' || key === 'overview-end') overW = Math.max(overW, w);
         if (key === 'belt') beltW = Math.max(beltW, w);
         if (key === 'sun') sunW = Math.max(sunW, w);
+        if (key === 'trajectory') trajW = Math.max(trajW, w);
+        if (key === 'academy') acadW = Math.max(acadW, w);
+        if (key === 'edge') edgeW = Math.max(edgeW, w);
         const m = /^planet-(\d+)$/.exec(key);
         if (m && Number(m[1]) < N) fw[Number(m[1])] = Math.max(fw[Number(m[1])], w);
       };
@@ -1335,8 +1586,20 @@ const Cosmos = () => {
         fw[i] = Math.max(0, fw[i] * 2 - 1);   // foco solo cerca de la parada
         maxFocus = Math.max(maxFocus, fw[i]);
       }
+      const acadF = Math.max(0, acadW * 2 - 1);
+      const trajF = Math.max(0, trajW * 2 - 1);
+      maxFocus = Math.max(maxFocus, acadF);
       overLive = overW;
       const labelW = Math.max(0, overW * 2 - 1);
+      const portrait = camera.aspect < 1;
+
+      // Bloque que se está leyendo en cada parada (guía la cámara de forma continua)
+      const vcDoc = window.scrollY + window.innerHeight / 2;
+      const follow = reduced ? 1 : 1 - Math.exp(-dt * 3.2);
+      const techTarget = groupHover >= 0 && beltW > 0.5 ? groupHover : trackIndex(techRows, vcDoc);
+      techA += (techTarget - techA) * follow;
+      jobS += (trackIndex(jobRows, vcDoc) - jobS) * follow;
+      studyS = trackIndex(studyRows, vcDoc);
 
       // Sol y entorno
       sunUniforms.uTime.value = t;
@@ -1346,11 +1609,58 @@ const Cosmos = () => {
       sunGroup.scale.setScalar(Math.max(0.001, intro.sun));
       haloMat.opacity = intro.halo;
       bloomMat.opacity = 0.16 * intro.halo;
-      belt.rotation.y += dt * 0.02 * motion;
+      beltGroup.rotation.y += dt * 0.02 * motion;
       // Rocas cercanas encogidas salvo cuando el cinturón es la parada (ahí se ven de cerca)
       // En la parada del sol las rocas se reducen para no competir con el texto
-      beltMat.uniforms.uNear.value = THREE.MathUtils.lerp(6, 0.9, beltW);
+      beltMat.uniforms.uNear.value = THREE.MathUtils.lerp(6, 2.4, beltW);
       beltMat.uniforms.uScale.value = 1 - 0.65 * Math.max(sunW, maxFocus * 0.85);
+      techMat.uniforms.uScale.value = beltMat.uniforms.uScale.value;
+
+      // Tecnologías: el grupo que se lee (o se señala) se enciende; la señalada crece
+      const techLight = 0.3 + 0.7 * beltW;
+      const kGlow = 1 - Math.exp(-dt * 6);
+      for (let idx = 0; idx < techCount; idx++) {
+        const tb = techBase[idx];
+        const prox = Math.max(0, 1 - Math.abs(techA - tb.group) * 1.5);
+        const target = Math.max(prox, groupHover === tb.group ? 0.85 : 0);
+        tb.glow += (target - tb.glow) * kGlow;
+        tb.hover += ((techHover === idx ? 1 : 0) - tb.hover) * kGlow;
+        dummy.position.copy(tb.pos);
+        dummy.rotation.set(tb.rx + t * tb.spin * 0.4, tb.ry + t * tb.spin, 0);
+        dummy.scale.setScalar(tb.size * (1 + tb.glow * 0.3 + tb.hover * 0.7));
+        dummy.updateMatrix();
+        techRocks.setMatrixAt(idx, dummy.matrix);
+        // Apagadas se parecen a las rocas del cinturón; encendidas toman el color de su categoría
+        techCol.copy(BELT_TINT_REL).lerp(tb.color, 0.3 + 0.7 * Math.max(tb.glow, tb.hover));
+        techRocks.setColorAt(idx, techCol.multiplyScalar(techLight * (0.55 + tb.glow * 0.65 + tb.hover * 0.9)));
+      }
+      techRocks.instanceMatrix.needsUpdate = true;
+      if (techRocks.instanceColor) techRocks.instanceColor.needsUpdate = true;
+
+      // Trayectoria del cometa: órbita, arco de la experiencia y puntos de cada empleo
+      cometOrbitMat.opacity = (0.035 + 0.2 * trajW) * intro.orbit;
+      arcMat.opacity = (0.1 + 0.65 * trajW) * intro.orbit;
+      jobMarkers.forEach((mk, k) => {
+        mk.glow += ((Math.abs(jobS - k) < 0.5 ? 1 : 0) - mk.glow) * kGlow;
+        mk.mat.opacity = (0.18 + 0.82 * trajW) * (0.45 + 0.55 * mk.glow) * intro.orbit;
+        mk.sprite.scale.setScalar((0.9 + mk.glow * 0.9) * (1 + 0.08 * Math.sin(t * 2.4 + k)));
+      });
+
+      // Señal: ondas automáticas en el confín del sistema (y al tocar los botones de contacto)
+      clock = time;
+      if (edgeW > 0.45 && time - lastPulse > 3.6) firePulse();
+      pulses.forEach((p) => {
+        if (p.age < 0) return;
+        p.age += dt;
+        const life = p.age / 3.4;
+        if (life >= 1) {
+          p.age = -1;
+          p.mesh.visible = false;
+          return;
+        }
+        p.mesh.scale.setScalar(3 + (1 - (1 - life) * (1 - life)) * 64);
+        p.mat.uniforms.uOpacity.value = Math.pow(1 - life, 1.5) * 0.8;
+      });
       nebula.rotation.y += dt * 0.004 * motion;
       stars.rotation.y += dt * 0.003 * motion;
 
@@ -1373,16 +1683,16 @@ const Cosmos = () => {
       cometHead.scale.setScalar(THREE.MathUtils.clamp(26 / rSun, 0.9, 3.2));
 
       // Planetas y lunas
-      rigs.forEach((rig, i) => {
+      const updateRig = (rig: PlanetRig, focus: number, hoverTarget: number) => {
         const cfg = rig.cfg;
-        const focus = fw[i];
-        const hoverTarget = overLive > 0.5 && hoverRef.current === i ? 1 : 0;
         rig.hover += (hoverTarget - rig.hover) * (1 - Math.exp(-dt * 10));
         rig.focus = focus;
         const slow = 1 - 0.92 * focus;   // 8 % de velocidad mientras está enfocado
         rig.angle += dt * cfg.speed * slow * motion;
         rig.pivot.position.set(Math.cos(rig.angle) * cfg.orbit, 0, Math.sin(rig.angle) * cfg.orbit);
-        const pop = Math.max(0.001, rig.pop.v);
+        // Un planeta que pasa rozando la cámara (p. ej. en el cinturón) se encoge en vez de llenar la pantalla
+        const near = THREE.MathUtils.smoothstep(rig.pivot.position.distanceTo(camera.position), cfg.radius * 2.5, cfg.radius * 6);
+        const pop = Math.max(0.001, rig.pop.v * near);
         rig.pivot.scale.setScalar(pop);
         const hs = 1 + rig.hover * 0.22;
         rig.mesh.scale.setScalar(hs);
@@ -1405,10 +1715,12 @@ const Cosmos = () => {
           m.mesh.position.set(Math.cos(m.angle) * m.radius, 0, Math.sin(m.angle) * m.radius);
           m.orbitMat.opacity = (0.03 + focus * 0.13) * intro.orbit;
         });
-      });
+      };
+      rigs.forEach((rig, i) => updateRig(rig, fw[i], overLive > 0.5 && hoverRef.current === i ? 1 : 0));
+      updateRig(academy, acadF, 0);
 
       system.updateMatrixWorld(true);
-      rigs.forEach((rig) => {
+      allRigs.forEach((rig) => {
         rig.rot.setFromMatrix4(rig.mesh.matrixWorld);
         // Centro del planeta en mundo para la sombra sobre el anillo
         if (rig.ringMat) rig.mesh.getWorldPosition(rig.ringMat.uniforms.uPC.value as THREE.Vector3);
@@ -1465,8 +1777,31 @@ const Cosmos = () => {
           fi = i;
         }
       }
-      if (fi >= 0) updateHud(fi, fMax * intro.labels, t);
-      else hideHud();
+      if (fi >= 0) {
+        const rig = rigs[fi];
+        rig.mesh.getWorldPosition(vHud);
+        requestHud(vHud, rig.cfg.radius * 1.12 * (1 + rig.hover * 0.22), anchors[fi], fMax * intro.labels, rig.cfg.accent);
+      }
+      // Academia: una retícula por luna (en retrato, solo la del estudio que se lee)
+      if (acadF > 0.01) {
+        academy.pivot.getWorldPosition(vP);
+        academy.moons.forEach((m, mi) => {
+          if (portrait && Math.round(studyS) !== mi) return;
+          m.mesh.getWorldPosition(vHud);
+          if (occludedBy(camera.position, vHud, vP, ACADEMY.radius)) return;
+          requestHud(vHud, m.size, studyAnchors[mi] ?? null, acadF * intro.labels, ACADEMY.accent);
+        });
+      }
+      // Trayectoria: el empleo que se lee
+      if (trajF > 0.01) {
+        const kk = THREE.MathUtils.clamp(Math.round(jobS), 0, jobCount - 1);
+        const mk = jobMarkers[kk];
+        if (mk) {
+          mk.sprite.getWorldPosition(vHud);
+          requestHud(vHud, 0.3, jobAnchors[kk] ?? null, trajF * intro.labels, TRAJECTORY_ACCENT);
+        }
+      }
+      flushHud(t);
 
       // Etiquetas de planetas (solo en la vista general)
       rigs.forEach((rig, i) => {
@@ -1517,6 +1852,73 @@ const Cosmos = () => {
         });
       });
 
+      // Etiquetas de tecnologías (solo las del grupo activo o la señalada)
+      const techVis = beltW * intro.labels;
+      for (let idx = 0; idx < techCount; idx++) {
+        const el = techLabelRefs.current[idx];
+        if (!el) continue;
+        const tb = techBase[idx];
+        const op = techVis * Math.max(tb.glow, tb.hover);
+        if (op < 0.03) {
+          if (el.style.opacity !== '0') el.style.opacity = '0';
+          continue;
+        }
+        v.copy(tb.pos).applyMatrix4(beltGroup.matrixWorld);
+        if (!inFront(v) || v.distanceTo(camera.position) > 15) {
+          el.style.opacity = '0';
+          continue;
+        }
+        v.project(camera);
+        const x = (v.x * 0.5 + 0.5) * size.w;
+        const y = (-v.y * 0.5 + 0.5) * size.h;
+        el.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${(y - 12).toFixed(1)}px) scale(${(1 + tb.hover * 0.18).toFixed(3)})`;
+        el.style.opacity = Math.min(1, op).toFixed(3);
+      }
+
+      // Etiquetas de empleos sobre el arco del cometa
+      for (let k = 0; k < jobCount; k++) {
+        const el = jobLabelRefs.current[k];
+        if (!el) continue;
+        const op = trajW * intro.labels;
+        if (op < 0.03) {
+          if (el.style.opacity !== '0') el.style.opacity = '0';
+          continue;
+        }
+        jobMarkers[k].sprite.getWorldPosition(v);
+        if (!inFront(v)) {
+          el.style.opacity = '0';
+          continue;
+        }
+        v.project(camera);
+        const x = (v.x * 0.5 + 0.5) * size.w;
+        const y = (-v.y * 0.5 + 0.5) * size.h;
+        el.style.transform = `translate(-50%, 0) translate(${x.toFixed(1)}px, ${(y + 26).toFixed(1)}px)`;
+        el.style.opacity = (op * (0.5 + 0.5 * jobMarkers[k].glow)).toFixed(3);
+      }
+
+      // Etiquetas de las lunas de la Academia (estudios)
+      academy.pivot.getWorldPosition(vP);
+      academy.moons.forEach((m, mi) => {
+        const el = studyLabelRefs.current[mi];
+        if (!el) return;
+        if (acadW < 0.02) {
+          if (el.style.opacity !== '0') el.style.opacity = '0';
+          return;
+        }
+        m.mesh.getWorldPosition(v);
+        const vis = inFront(v) && !occludedBy(camera.position, v, vP, ACADEMY.radius) ? 1 : 0;
+        const op = acadF * intro.labels * vis;
+        if (op < 0.02) {
+          el.style.opacity = '0';
+          return;
+        }
+        v.project(camera);
+        const x = (v.x * 0.5 + 0.5) * size.w;
+        const y = (-v.y * 0.5 + 0.5) * size.h;
+        el.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${(y - 34).toFixed(1)}px)`;
+        el.style.opacity = op.toFixed(3);
+      });
+
       renderer.render(scene, camera);
     };
 
@@ -1543,14 +1945,17 @@ const Cosmos = () => {
       window.removeEventListener('resize', queueMeasure);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('click', onClick);
+      window.removeEventListener(TECH_EVENT, onTech);
+      window.removeEventListener(SIGNAL_EVENT, firePulse);
       document.documentElement.style.cursor = '';
       rootStyle.removeProperty('--scene-light');
       ctx.revert();
       owned.forEach((o) => o.dispose());
       belt.dispose();
+      techRocks.dispose();
       renderer.dispose();
     };
-  }, [projects.length]);
+  }, [projects.length, jobCount, studyCount]);
 
   return (
     <div
@@ -1563,13 +1968,57 @@ const Cosmos = () => {
       {/* Viñeta suave para dar profundidad y legibilidad */}
       <div className="absolute inset-0" style={{ background: 'radial-gradient(140% 100% at 50% 40%, transparent 55%, rgba(4,3,10,0.7) 100%)' }} />
 
-      {/* HUD de foco (lo actualiza el bucle; el color sigue al planeta enfocado) */}
-      <svg ref={hudRef} className="absolute inset-0 h-full w-full" style={{ opacity: 0 }} fill="none">
-        <circle data-hud="ring" stroke="currentColor" strokeOpacity={0.55} strokeWidth={1} />
-        <circle data-hud="ticks" stroke="currentColor" strokeOpacity={0.8} strokeWidth={2} />
-        <polyline data-hud="lead" stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} />
-        <circle data-hud="dot" r={2.5} fill="currentColor" />
+      {/* HUD (lo actualiza el bucle): una ranura por cuerpo enfocado, con el color de su parada */}
+      <svg ref={hudRef} className="absolute inset-0 h-full w-full" fill="none">
+        {[0, 1, 2].map((n) => (
+          <g key={n} data-slot style={{ opacity: 0 }}>
+            <circle data-hud="ring" stroke="currentColor" strokeOpacity={0.55} strokeWidth={1} />
+            <circle data-hud="ticks" stroke="currentColor" strokeOpacity={0.8} strokeWidth={2} />
+            <polyline data-hud="lead" stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} />
+            <circle data-hud="dot" r={2.5} fill="currentColor" />
+          </g>
+        ))}
       </svg>
+
+      {/* Stack: nombre de cada asteroide-tecnología */}
+      {STACK_SKILLS.map((sk, idx) => (
+        <span
+          key={sk.name}
+          ref={(el) => { techLabelRefs.current[idx] = el; }}
+          className="absolute left-0 top-0 hidden origin-bottom items-center gap-1.5 whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em] text-white/90 opacity-0 md:flex"
+          style={{ textShadow: '0 1px 8px rgba(4,5,11,0.95), 0 0 2px rgba(4,5,11,0.9)' }}
+        >
+          <span className="h-1 w-1 shrink-0 rounded-full" style={{ background: sk.color, boxShadow: `0 0 6px ${sk.color}` }} />
+          {sk.name}
+        </span>
+      ))}
+
+      {/* Experiencia: año y empresa bajo cada punto del arco del cometa */}
+      {jobs.map((job, k) => (
+        <span
+          key={`${job.company}-${k}`}
+          ref={(el) => { jobLabelRefs.current[k] = el; }}
+          className="absolute left-0 top-0 hidden flex-col items-center whitespace-nowrap text-center opacity-0 md:flex"
+          style={{ textShadow: '0 1px 8px rgba(4,5,11,0.95)' }}
+        >
+          <span className="font-mono text-[10px] tracking-[0.18em]" style={{ color: TRAJECTORY_ACCENT }}>
+            {String(k + 1).padStart(2, '0')} · {firstYear(job.date)}
+          </span>
+          <span className="mt-0.5 text-xs font-medium text-white/90">{shortName(job.company)}</span>
+        </span>
+      ))}
+
+      {/* Estudios: lunas de la Academia */}
+      {studies.map((st, k) => (
+        <span
+          key={`${st.institution}-${k}`}
+          ref={(el) => { studyLabelRefs.current[k] = el; }}
+          className="glass absolute left-0 top-0 flex items-center gap-2 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.16em] text-white/90 opacity-0"
+        >
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: ACADEMY.accent, boxShadow: `0 0 8px ${ACADEMY.accent}` }} />
+          {shortName(st.institution)}
+        </span>
+      ))}
 
       {projects.slice(0, planetCount).map((project, i) => {
         const cfg = PLANETS[i];

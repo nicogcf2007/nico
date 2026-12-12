@@ -27,7 +27,6 @@ const Navigator: React.FC = () => {
   const lastPlanetRef = useRef<{ active: number; accent: string }>({ active: 0, accent: '#a5b4fc' });
   const navRef = useRef<HTMLElement>(null);
   const backgroundRef = useRef<HTMLDivElement>(null);
-  const progressRef = useRef<HTMLDivElement>(null);
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
   const indicatorBoxRef = useRef<HTMLDivElement>(null);
 
@@ -65,21 +64,6 @@ const Navigator: React.FC = () => {
       triggers.forEach(trigger => trigger.kill());
       navTrigger.kill();
     };
-  }, []);
-
-  // Progreso de scroll de todo el documento (línea inferior de la píldora)
-  useEffect(() => {
-    const progressTrigger = ScrollTrigger.create({
-      start: 0,
-      end: 'max',
-      onUpdate: self => {
-        if (progressRef.current) {
-          progressRef.current.style.transform = `scaleX(${self.progress})`;
-        }
-      },
-    });
-
-    return () => progressTrigger.kill();
   }, []);
 
   // Sincronización con el recorrido planetario de Projects (sin re-renderizar en cambios de travel)
@@ -173,17 +157,7 @@ const Navigator: React.FC = () => {
         <div
           ref={backgroundRef}
           className="absolute inset-0 bg-ink/85 lg:bg-ink/70 lg:backdrop-blur-md rounded-full -z-20 border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.35)] opacity-0"
-        >
-          <div
-            ref={progressRef}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 bottom-0 h-px origin-left rounded-full bg-gradient-to-r from-accent-light via-fuchsia-300 to-star transition-[background] duration-[600ms] ease-out"
-            style={{
-              transform: 'scaleX(0)',
-              background: tour.inTour && tour.accent ? tour.accent : undefined,
-            }}
-          />
-        </div>
+        />
 
         <div ref={indicatorBoxRef} className="relative flex items-center">
           <span

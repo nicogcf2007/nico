@@ -22,6 +22,8 @@ export interface CamStop {
   pose: string;
   /** centro del elemento en coordenadas de documento */
   centre: number;
+  /** con `data-cam-hold`: la cámara no despega hacia la siguiente parada antes de esta posición */
+  hold?: number;
 }
 
 /** Mide todas las paradas en orden de documento. */
@@ -33,7 +35,10 @@ export const measureStops = (): CamStop[] => {
     // Paradas muy altas: el "centro" útil queda cerca de su inicio (la cámara llega
     // mientras se lee el principio de la sección)
     const reach = Math.min(r.height / 2, window.innerHeight * 0.5);
-    return { pose: el.dataset.cam || 'overview', centre: Math.min(r.top + window.scrollY + reach, maxCentre) };
+    const stop: CamStop = { pose: el.dataset.cam || 'overview', centre: Math.min(r.top + window.scrollY + reach, maxCentre) };
+    // Bloques largos que se leen con la cámara quieta: el vuelo empieza al acabar de leerlos
+    if (el.dataset.camHold !== undefined) stop.hold = r.bottom + window.scrollY - window.innerHeight * 0.4;
+    return stop;
   });
 };
 
@@ -63,6 +68,9 @@ export const journeyState = (stops: CamStop[], scrollY: number, viewportH: numbe
   const gap = Math.max(1, c1 - c0);
   const span = Math.min(gap * 0.65, viewportH);
   const end = Math.max(c0 + span, c1 - viewportH * 0.15);
-  const f = Math.min(1, Math.max(0, (vc - (end - span)) / span));
+  const hold = stops[j].hold;
+  // Con retención: el vuelo empieza más tarde (y dura menos, pero nunca menos de 0.35 pantallas)
+  const start = hold !== undefined ? Math.min(Math.max(end - span, hold), end - viewportH * 0.35) : end - span;
+  const f = Math.min(1, Math.max(0, (vc - start) / Math.max(1, end - start)));
   return { value: j + f, raw: j + (vc - c0) / gap };
 };

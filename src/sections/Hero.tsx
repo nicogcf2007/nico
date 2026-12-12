@@ -6,7 +6,6 @@ import socialLinks from '../utils/contacts';
 import { useLanguage } from '../hooks/useLanguage';
 import { getAssetPath } from '../utils/imagePaths';
 import MagneticWrapper from '../components/MagneticWrapper';
-import { StationChip } from '../components/SectionHeading';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -123,15 +122,14 @@ const Hero: React.FC = () => {
       <div className="section-shell flex flex-1 flex-col justify-center pb-8 pt-24 sm:pb-10 sm:pt-28">
         {/* Bloque de texto: en escritorio ocupa la mitad izquierda; la derecha queda libre para el sistema solar */}
         <div className="flex flex-col lg:max-w-[55%]">
-          {/* Estado */}
-          <div data-hero className="mb-8 flex flex-wrap items-center gap-3 opacity-0">
-            <StationChip station={{ code: '01', name: t.ui.stationApproach, color: '#a5b4fc' }} />
-            <span className="inline-flex items-center gap-2.5 rounded-full border border-emerald-400/20 bg-emerald-400/[0.06] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-emerald-200/90">
-              <span className="status-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              {t.ui.available}
-            </span>
-            <span className="eyebrow hidden sm:inline">{t.ui.location}</span>
-          </div>
+          {/* Rumbo: rol y ubicación como lectura de telemetría, sin cápsulas */}
+          <p data-hero className="eyebrow mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 opacity-0">
+            <span aria-hidden="true" className="h-px w-10 bg-gradient-to-r from-accent-light/80 to-transparent" />
+            <span className="text-white/80">{t.hero.role}</span>
+            <span aria-hidden="true" className="text-white/20">/</span>
+            <span>{t.ui.location}</span>
+            <span aria-hidden="true" className="hidden font-mono normal-case tracking-[0.12em] text-white/30 md:inline">04°42′N 74°04′W</span>
+          </p>
 
           {/* Nombre */}
           <div style={{ perspective: '1000px' }}>

@@ -132,12 +132,11 @@ export interface Translations {
     tourMoons: string;
     tourOrbit: string;
     tourAu: string;
-    stationLabel: string;
-    stationApproach: string;
-    stationOrbits: string;
-    stationSun: string;
-    stationBelt: string;
-    stationEdge: string;
+    academy: string;
+    moon: string;
+    stackHint: string;
+    journeyHint: string;
+    academyHint: string;
   };
 }
 
@@ -327,12 +326,11 @@ const translations: LanguageTranslations = {
       tourMoons: "moons",
       tourOrbit: "Orbit",
       tourAu: "AU",
-      stationLabel: "Stop",
-      stationApproach: "Approach",
-      stationOrbits: "Orbits",
-      stationSun: "The Sun",
-      stationBelt: "Asteroid belt",
-      stationEdge: "Edge of the system"
+      academy: "Academy",
+      moon: "Moon",
+      stackHint: "Every technology is an asteroid in the belt. Hover one to find it.",
+      journeyHint: "My career is the comet's orbit: every role, a point along its path.",
+      academyHint: "My studies are the moons of the Academy planet.",
     }
   },
   es: {
@@ -515,12 +513,11 @@ const translations: LanguageTranslations = {
       tourMoons: "lunas",
       tourOrbit: "Órbita",
       tourAu: "UA",
-      stationLabel: "Parada",
-      stationApproach: "Aproximación",
-      stationOrbits: "Órbitas",
-      stationSun: "El Sol",
-      stationBelt: "Cinturón de asteroides",
-      stationEdge: "Confín del sistema"
+      academy: "Academia",
+      moon: "Luna",
+      stackHint: "Cada tecnología es un asteroide del cinturón. Pasa el cursor para encontrarla.",
+      journeyHint: "Mi trayectoria es la órbita del cometa: cada empleo, un punto de su recorrido.",
+      academyHint: "Mis estudios son las lunas del planeta Academia.",
     }
   }
 } as const;

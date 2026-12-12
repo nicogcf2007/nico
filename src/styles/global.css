@@ -82,6 +82,27 @@
   .section-shell {
     @apply relative mx-auto w-full max-w-6xl px-5 sm:px-8;
   }
+
+  /* Penumbra difusa detrás de un bloque de texto sobre la escena (no es una caja).
+     El padre necesita `relative isolate`. */
+  .scrim {
+    position: absolute;
+    inset: -3rem -1.25rem;
+    z-index: -1;
+    pointer-events: none;
+    background: rgba(4, 5, 11, 0.5);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 4rem, #000 calc(100% - 4rem), transparent);
+    mask-image: linear-gradient(to bottom, transparent, #000 4rem, #000 calc(100% - 4rem), transparent);
+  }
+
+  @media (min-width: 1024px) {
+    .scrim {
+      inset: -4rem -10rem -4rem -6rem;
+      background: radial-gradient(closest-side, rgba(4, 5, 11, 0.8), rgba(4, 5, 11, 0.5) 62%, transparent);
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
 }
 
 @layer utilities {

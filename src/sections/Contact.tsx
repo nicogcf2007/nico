@@ -1,12 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
 import { Check, Copy, Github, Linkedin } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
 import MagneticWrapper from '../components/MagneticWrapper';
-import { MaskedWords, StationChip } from '../components/SectionHeading';
+import { MaskedWords } from '../components/SectionHeading';
 import { useLanguage } from '../hooks/useLanguage';
 import { useReveal } from '../hooks/useReveal';
 import { spotlightMove } from '../utils/spotlight';
+import { emitSignal } from '../utils/stack';
+
+/** Una onda por botón al entrar con el cursor (no en cada movimiento dentro del grupo). */
+const signalOnTarget = (e: React.MouseEvent<HTMLElement>) => {
+  const link = (e.target as Element).closest('a');
+  const from = e.relatedTarget instanceof Element ? e.relatedTarget.closest('a') : null;
+  if (link && link !== from) emitSignal();
+};
 
 const EMAIL = 'nr7dev@gmail.com';
 const WHATSAPP_NUMBER = '573165054616';
@@ -20,23 +27,8 @@ const Contact: React.FC = () => {
   const copyTimerRef = useRef<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [localTime, setLocalTime] = useState('');
-  const haloRef = useRef<HTMLDivElement>(null);
 
   useReveal(sectionRef);
-
-  // Halo de fondo que respira (escala 0.9 <-> 1.1, ciclo de 6 s)
-  useEffect(() => {
-    const halo = haloRef.current;
-    if (!halo || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const ctx = gsap.context(() => {
-      gsap.fromTo(
-        halo,
-        { scale: 0.9 },
-        { scale: 1.1, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1 }
-      );
-    });
-    return () => ctx.revert();
-  }, []);
 
   // Hora de Bogotá, actualizada cada 30 s (vacía en SSR para evitar desajustes de hidratación)
   useEffect(() => {
@@ -59,6 +51,7 @@ const Contact: React.FC = () => {
   );
 
   const handleCopy = async () => {
+    emitSignal();
     try {
       await navigator.clipboard.writeText(EMAIL);
       setCopied(true);
@@ -74,17 +67,12 @@ const Contact: React.FC = () => {
   return (
     <section id="contact" data-cam="edge" ref={sectionRef} className="relative isolate section-shell pb-12 pt-28 md:pb-16 md:pt-40">
       <div className="relative flex flex-col items-center text-center">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-16 -z-10 flex justify-center">
-          <div
-            ref={haloRef}
-            className="h-[420px] rounded-full bg-[radial-gradient(closest-side,rgba(129,140,248,0.18),transparent)]"
-            style={{ width: 'min(720px, 100vw)' }}
-          />
-        </div>
-
-        <div data-reveal className="mb-5">
-          <StationChip station={{ code: '05', name: t.ui.stationEdge, color: '#7dd3fc' }} />
-        </div>
+        {/* Penumbra para leer sobre las ondas de señal de la escena */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-10 -z-10 mx-auto h-[640px] max-w-3xl"
+          style={{ background: 'radial-gradient(closest-side, rgba(4,5,11,0.72), rgba(4,5,11,0.35) 60%, transparent)' }}
+        />
 
         <p data-reveal className="eyebrow flex items-center justify-center gap-3">
           <span className="text-accent-light">(04)</span>
@@ -110,7 +98,13 @@ const Contact: React.FC = () => {
           {t.ui.contactIntro}
         </p>
 
-        <div data-reveal data-reveal-delay="0.24" className="mt-12 flex w-full max-w-full justify-center">
+        <div
+          data-reveal
+          data-reveal-delay="0.24"
+          className="mt-12 flex w-full max-w-full justify-center"
+          onMouseEnter={emitSignal}
+          onFocus={emitSignal}
+        >
           <div
             onMouseMove={spotlightMove}
             className="spotlight glass glass-hover flex max-w-full items-center gap-2 rounded-full py-2 pl-5 pr-2 sm:gap-3 sm:pl-7"
@@ -132,7 +126,14 @@ const Contact: React.FC = () => {
           </div>
         </div>
 
-        <div data-reveal data-reveal-delay="0.32" className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <div
+          data-reveal
+          data-reveal-delay="0.32"
+          className="mt-6 flex flex-wrap items-center justify-center gap-3"
+          onMouseOver={signalOnTarget}
+          onFocus={emitSignal}
+          onPointerDown={emitSignal}
+        >
           <MagneticWrapper strength={10}>
             <a
               href={whatsappHref}

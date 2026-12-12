@@ -36,6 +36,18 @@ export const PLANETS: PlanetConfig[] = [
   { type: 2, a: '#5fae6e', b: '#123a7a', c: '#bfe0ff', accent: '#7dd3fc', radius: 1.0, orbit: 16.2, speed: 0.045, tilt: 0.41, ring: false, tag: { es: 'Tiempo real', en: 'Real-time' } },
 ];
 
+/**
+ * Planeta exterior de la formación: sus lunas son los estudios (t.education.items).
+ * Queda fuera del encuadre de la vista general de proyectos.
+ */
+export const ACADEMY: PlanetConfig = {
+  type: 1, a: '#dbeafe', b: '#1e3a8a', c: '#e0f2fe', accent: '#a5f3fc',
+  radius: 1.1, orbit: 20.5, speed: 0.03, tilt: 0.3, ring: true, tag: { es: 'Academia', en: 'Academy' },
+};
+
+/** Color de la órbita del cometa (trayectoria profesional) */
+export const TRAJECTORY_ACCENT = '#fdba74';
+
 /** Cinturón de asteroides entre la órbita 2 y la 3 */
 export const ASTEROID_BELT = { inner: 10.6, outer: 12.0 };
 

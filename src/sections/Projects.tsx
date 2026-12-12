@@ -517,7 +517,6 @@ const Projects: React.FC = () => {
           label={t.nav.projects}
           title={t.ui.projectsHeading}
           intro={t.ui.projectsIntro}
-          station={{ code: '02', name: t.ui.stationOrbits, color: '#5eead4' }}
           className="mb-4 md:mb-6"
         />
       </div>
