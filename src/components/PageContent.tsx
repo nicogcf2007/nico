@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { LanguageProvider } from '../contexts/LanguageContext';
 import { useLanguage } from '../hooks/useLanguage';
 import { getAssetPath } from '../utils/imagePaths';
@@ -15,9 +15,14 @@ import CursorGlow from './CursorGlow';
 import TechMarquee from './TechMarquee';
 import gsap from 'gsap';
 
+const Cosmos = lazy(() => import('./Cosmos'));
+
 function MainContent() {
   const { t } = useLanguage();
   const logoRef = useRef<HTMLDivElement>(null);
+  const [showCosmos, setShowCosmos] = useState(false);
+
+  useEffect(() => setShowCosmos(true), []);
 
   useEffect(() => {
     if (logoRef.current) {
@@ -69,9 +74,14 @@ function MainContent() {
         </button>
       </div>
 
+      {showCosmos && (
+        <Suspense fallback={null}>
+          <Cosmos />
+        </Suspense>
+      )}
       <Navigator />
       <CursorGlow />
-      <main>
+      <main className="relative">
         <Hero />
         <TechMarquee />
         <Projects />

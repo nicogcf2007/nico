@@ -143,30 +143,42 @@ const About: React.FC = () => {
   const bioWords = t.about.description.split(' ');
 
   return (
-    <section ref={sectionRef} id="about" className="relative py-24 md:py-36">
+    <section ref={sectionRef} id="about" data-cam="sun" className="relative py-24 md:py-36">
       <div className="section-shell">
-        <SectionHeading index="02" label={t.nav.about} title={t.ui.aboutHeading} />
+        {/* Parte superior (encabezado + bio + datos): en escritorio ocupa ~58 % izquierdo; el Sol queda a la derecha */}
+        <div className="lg:max-w-[58%]">
+          <SectionHeading
+            index="02"
+            label={t.nav.about}
+            title={t.ui.aboutHeading}
+            station={{ code: '03', name: t.ui.stationSun, color: '#fbbf24' }}
+          />
 
-        <div data-reveal className="mt-14 grid gap-10 md:grid-cols-12">
-          <p ref={bioRef} className="text-xl font-light leading-relaxed text-white/80 md:col-span-7 md:text-2xl">
-            {bioWords.map((word, index) => (
-              <React.Fragment key={`${word}-${index}`}>
-                <span data-bio-word>{word}</span>
-                {' '}
-              </React.Fragment>
-            ))}
-          </p>
-          <dl className="md:col-span-5">
-            {t.ui.aboutFacts.map((fact, index) => (
-              <React.Fragment key={fact.label}>
-                <div data-reveal data-reveal-delay={index * 0.08} className="py-4">
-                  <dt className="eyebrow">{fact.label}</dt>
-                  <dd className="mt-1.5 text-white">{fact.value}</dd>
-                </div>
-                <div data-reveal-line className="fade-line" />
-              </React.Fragment>
-            ))}
-          </dl>
+          <div data-reveal className="mt-14 grid gap-10 md:grid-cols-12">
+            <p
+              ref={bioRef}
+              className="text-xl font-light leading-relaxed text-white/80 md:col-span-7 md:text-2xl"
+              style={{ textShadow: '0 1px 12px rgba(7,6,15,0.85)' }}
+            >
+              {bioWords.map((word, index) => (
+                <React.Fragment key={`${word}-${index}`}>
+                  <span data-bio-word>{word}</span>
+                  {' '}
+                </React.Fragment>
+              ))}
+            </p>
+            <dl className="md:col-span-5">
+              {t.ui.aboutFacts.map((fact, index) => (
+                <React.Fragment key={fact.label}>
+                  <div data-reveal data-reveal-delay={index * 0.08} className="py-4">
+                    <dt className="eyebrow">{fact.label}</dt>
+                    <dd className="mt-1.5 text-white">{fact.value}</dd>
+                  </div>
+                  <div data-reveal-line className="fade-line" />
+                </React.Fragment>
+              ))}
+            </dl>
+          </div>
         </div>
 
         <div className="mt-24 md:mt-32">

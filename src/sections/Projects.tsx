@@ -5,7 +5,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ArrowUpRight, Github, Lock, Play } from 'lucide-react';
 import { getProjects, Project } from '../utils/projects';
-import { PLANETS, planetSide, TourState } from '../utils/planets';
+import { PLANETS, planetSide } from '../utils/planets';
 import { emitTour } from '../utils/tourBus';
 import { VideoPopup, ImagePopup } from '../components/PopUps';
 import { useLanguage } from '../hooks/useLanguage';
@@ -13,7 +13,6 @@ import { useReveal } from '../hooks/useReveal';
 import { getImagePath } from '../utils/imagePaths';
 import { spotlightMove } from '../utils/spotlight';
 import SectionHeading from '../components/SectionHeading';
-import SolarSystem from '../components/SolarSystem';
 import MagneticWrapper from '../components/MagneticWrapper';
 
 if (typeof window !== 'undefined') {
@@ -26,8 +25,6 @@ type LenisWindow = Window & {
 
 // Mitad del tamaño del cursor contextual (h-20 w-20)
 const CURSOR_HALF = 40;
-// Fundido de la escena en el borde superior e inferior del escenario
-const STAGE_MASK = 'linear-gradient(to bottom, transparent, #000 12%, #000 88%, transparent)';
 // Color del punto de la vista general en el índice orbital
 const OVERVIEW_COLOR = '#a5b4fc';
 
@@ -122,7 +119,8 @@ const OrbitStop: React.FC<OrbitStopProps> = ({ code, label, color, isActive, onC
 );
 
 /* ------------------------------------------------------------------ */
-/* Tarjeta de proyecto (aparece junto a su planeta)                   */
+/* Ficha de proyecto: anotación HUD sobre el espacio, sin caja.        */
+/* La retícula y la línea guía (Cosmos) unen el planeta con [data-anchor]. */
 /* ------------------------------------------------------------------ */
 interface ProjectCardProps {
   project: Project;
@@ -132,32 +130,43 @@ interface ProjectCardProps {
   onVideo: (src: string) => void;
 }
 
+/** Esquinas de visor alrededor de la captura. */
+const ViewfinderCorners: React.FC<{ color: string }> = ({ color }) => (
+  <>
+    {(['left-0 top-0 border-l border-t', 'right-0 top-0 border-r border-t', 'bottom-0 left-0 border-b border-l', 'bottom-0 right-0 border-b border-r'] as const).map((pos) => (
+      <span key={pos} aria-hidden="true" className={`pointer-events-none absolute h-3.5 w-3.5 ${pos}`} style={{ borderColor: color }} />
+    ))}
+  </>
+);
+
 const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImage, onVideo }) => {
   const { t, language } = useLanguage();
   const planet = planetFor(index);
-  // La tarjeta va en el lado opuesto al planeta enfocado
-  const cardSide = planetSide(index) === 'left' ? 'right' : 'left';
+  const accent = planet.accent;
+  // El texto va en el lado opuesto al planeta; la captura gira hacia él
+  const panelSide = planetSide(index) === 'left' ? 'right' : 'left';
+  const tilt = panelSide === 'right' ? 7 : -7;
   const cardRef = useRef<HTMLElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const cursorRef = useRef<HTMLSpanElement>(null);
 
-  // Inclinación 3D sutil siguiendo el cursor
+  // Inclinación 3D siguiendo el cursor, sobre la inclinación base hacia el planeta
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = frameRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
-    el.style.transform = `perspective(1200px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg)`;
+    el.style.transform = `rotateY(${tilt * 0.4 + x * 6}deg) rotateX(${-y * 5}deg)`;
     el.style.setProperty('--mx', `${(x + 0.5) * 100}%`);
     el.style.setProperty('--my', `${(y + 0.5) * 100}%`);
   };
   const handleLeave = () => {
-    if (frameRef.current) frameRef.current.style.transform = '';
+    if (frameRef.current) frameRef.current.style.transform = `rotateY(${tilt * 0.4}deg)`;
   };
 
-  // Entrada: la tarjeta desliza desde su lado y se enfoca; sus elementos aparecen en cascada
+  // Entrada: los elementos aparecen en cascada; la captura se despliega como una pantalla
   useEffect(() => {
     const card = cardRef.current;
     if (!card) return;
@@ -165,19 +174,19 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
 
     const step = (card.closest('[data-step]') as HTMLElement | null) ?? card;
     const items = gsap.utils.toArray<HTMLElement>('[data-card-item]', card);
-    const fromX = cardSide === 'left' ? -60 : 60;
+    const lens = card.querySelector<HTMLElement>('[data-lens]');
 
     const ctx = gsap.context(() => {
-      gsap.set(card, { opacity: 0, x: fromX, filter: 'blur(10px)' });
-      gsap.set(items, { opacity: 0, y: 18 });
-      gsap
-        .timeline({ scrollTrigger: { trigger: step, start: 'top 70%', once: true } })
-        .to(card, { opacity: 1, x: 0, filter: 'blur(0px)', duration: 1.2, ease: 'expo.out', clearProps: 'filter' })
-        .to(items, { opacity: 1, y: 0, duration: 0.8, ease: 'power3.out', stagger: 0.06 }, 0.25);
+      gsap.set(items, { opacity: 0, y: 22 });
+      if (lens) gsap.set(lens, { clipPath: 'inset(50% 0% 50% 0%)' });
+      const tl = gsap
+        .timeline({ scrollTrigger: { trigger: step, start: 'top 65%', once: true } })
+        .to(items, { opacity: 1, y: 0, duration: 0.9, ease: 'power3.out', stagger: 0.07 });
+      if (lens) tl.to(lens, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1.1, ease: 'expo.inOut', clearProps: 'clipPath' }, 0.35);
     }, card);
 
     return () => ctx.revert();
-  }, [cardSide]);
+  }, []);
 
   // Cursor contextual "Ver / View" (solo dispositivos con puntero fino)
   useEffect(() => {
@@ -220,37 +229,72 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
     };
   }, []);
 
+  const moons = moonCount(project);
+
   return (
-    <article
-      ref={cardRef}
-      className="group/row glass relative overflow-hidden rounded-3xl bg-ink/60 p-5 backdrop-blur-xl md:p-8"
-      style={{
-        borderTopColor: planet.accent,
-        boxShadow: `0 -1px 28px -8px ${planet.accent}99, 0 40px 120px -40px rgba(0,0,0,0.9)`,
-      }}
-    >
-      <p data-card-item className="font-mono text-xs text-text-secondary">
-        <span style={{ color: planet.accent }}>{String(index + 1).padStart(2, '0')}</span>
-        <span className="mx-2 text-white/20">/</span>
-        {String(total).padStart(2, '0')}
-        <span className="mx-2 text-white/20">·</span>
-        {planet.tag[language]}
+    <article ref={cardRef} className="relative">
+      {/* Sombra difusa para leer sobre la escena (no es una caja) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-5 -bottom-8 -top-24 -z-10 lg:hidden"
+        style={{ background: 'linear-gradient(to top, #04050b 0%, rgba(4,5,11,0.88) 55%, transparent 100%)' }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-24 -inset-y-20 -z-10 hidden lg:block"
+        style={{ background: 'radial-gradient(closest-side, rgba(4,5,11,0.82), rgba(4,5,11,0.5) 60%, transparent)' }}
+      />
+
+      {/* Ancla de la línea guía + índice */}
+      <p
+        data-card-item
+        className={`flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-text-secondary ${
+          panelSide === 'left' ? 'lg:flex-row-reverse' : ''
+        }`}
+      >
+        <span
+          data-anchor
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full"
+          style={{ backgroundColor: accent, boxShadow: `0 0 0 4px ${accent}22, 0 0 14px ${accent}` }}
+        />
+        <span aria-hidden="true" className="h-px w-10 shrink-0 lg:w-auto lg:flex-1" style={{ background: `linear-gradient(${panelSide === 'left' ? 270 : 90}deg, ${accent}, transparent)` }} />
+        <span className="whitespace-nowrap">
+          <span style={{ color: accent }}>{String(index + 1).padStart(2, '0')}</span>
+          <span className="mx-1.5 text-white/25">/</span>
+          {String(total).padStart(2, '0')}
+          <span className="mx-2.5 text-white/25">·</span>
+          {planet.tag[language]}
+        </span>
       </p>
 
       <h3
         data-card-item
-        className="mt-2 text-2xl font-semibold tracking-tight text-white transition-colors duration-300 group-hover/row:text-accent-light md:text-4xl"
+        className="mt-4 text-[2.1rem] font-semibold leading-[0.95] tracking-tight text-white sm:text-5xl xl:text-6xl"
+        style={{ textShadow: `0 0 40px ${accent}33` }}
       >
         {project.title}
       </h3>
 
-      <p data-card-item className="mt-3 text-sm leading-relaxed text-text-secondary md:mt-4 md:text-[15px]">
+      <p data-card-item className="mt-3 font-mono text-[11px] uppercase tracking-[0.18em] text-text-secondary/80">
+        {t.ui.tourOrbit} {planet.orbit.toFixed(1)} {t.ui.tourAu}
+        <span className="mx-2 text-white/25">·</span>
+        {moons} {t.ui.tourMoons}
+        <span className="mx-2 hidden text-white/25 sm:inline">·</span>
+        <span className="hidden normal-case tracking-[0.08em] sm:inline">{hostOf(project)}</span>
+      </p>
+
+      <p
+        data-card-item
+        className="mt-4 max-w-[34rem] text-sm leading-relaxed text-white/75 md:mt-5 md:text-[15px]"
+        style={{ textShadow: '0 1px 12px rgba(4,5,11,0.9)' }}
+      >
         <span className="md:hidden">{project.shortDescription}</span>
         <span className="hidden md:inline">{project.description}</span>
       </p>
 
-      {/* Vista previa en marco de navegador */}
-      <div data-card-item className="mt-4 md:mt-5">
+      {/* Captura como pantalla holográfica orientada hacia el planeta */}
+      <div data-card-item className="mt-5 md:mt-7" style={{ perspective: '1400px' }}>
         <div
           ref={frameRef}
           onMouseMove={(e) => {
@@ -258,26 +302,17 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
             handleMove(e);
           }}
           onMouseLeave={handleLeave}
-          className="spotlight relative overflow-hidden rounded-2xl border border-white/[0.1] bg-[#0d0c1d]/90 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.8)] transition-transform duration-300 ease-out will-change-transform"
+          className="relative p-2 transition-transform duration-500 ease-out will-change-transform"
+          style={{ transform: `rotateY(${tilt * 0.4}deg)`, transformOrigin: panelSide === 'right' ? 'left center' : 'right center' }}
         >
-          <div className="flex items-center gap-3 border-b border-white/[0.07] px-4 py-2.5">
-            <div className="flex gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
-              <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
-              <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
-            </div>
-            <div className="mx-auto flex max-w-[60%] items-center gap-2 truncate rounded-md bg-white/[0.04] px-3 py-1 font-mono text-[11px] text-text-secondary">
-              <Lock size={10} className="shrink-0 opacity-60" />
-              <span className="truncate">{hostOf(project)}</span>
-            </div>
-            <span className="w-[42px]" />
-          </div>
-
+          <ViewfinderCorners color={`${accent}aa`} />
           <button
+            data-lens
             ref={buttonRef}
             type="button"
             onClick={() => onImage(project.image)}
-            className="group/img relative block aspect-[16/7] w-full overflow-hidden md:aspect-[16/9] lg:aspect-[16/7.5]"
+            className="group/img relative block aspect-[16/7] w-full overflow-hidden rounded-lg md:aspect-[16/9] lg:aspect-[16/8]"
+            style={{ boxShadow: `0 0 0 1px ${accent}40, 0 30px 80px -30px ${accent}66` }}
             aria-label={`${t.projects.clickToEnlarge}: ${project.title}`}
           >
             <img
@@ -285,13 +320,20 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
               alt={project.title}
               loading="lazy"
               decoding="async"
-              className="h-full w-full object-cover object-top transition-transform duration-[1.2s] ease-out group-hover/img:scale-[1.04]"
+              className="h-full w-full object-cover object-top opacity-90 transition-[transform,opacity] duration-[1.2s] ease-out group-hover/img:scale-[1.04] group-hover/img:opacity-100"
             />
-            {/* Brillo que sigue al cursor */}
+            {/* Vidrio: reflejo diagonal, líneas de barrido y tinte del planeta abajo */}
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover/row:opacity-100"
-              style={{ background: 'radial-gradient(500px circle at var(--mx,50%) var(--my,50%), rgba(165,180,252,0.14), transparent 45%)' }}
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `linear-gradient(120deg, rgba(255,255,255,0.14), transparent 32%), repeating-linear-gradient(0deg, rgba(255,255,255,0.03) 0 1px, transparent 1px 3px), linear-gradient(to top, ${accent}2e, transparent 45%)`,
+              }}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500 group-hover/img:opacity-100"
+              style={{ background: 'radial-gradient(420px circle at var(--mx,50%) var(--my,50%), rgba(255,255,255,0.12), transparent 45%)' }}
             />
             {/* Cursor contextual: solo visible con puntero fino (se muestra desde el efecto) */}
             <span
@@ -305,50 +347,52 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
         </div>
       </div>
 
-      {/* Lunas: las tecnologías orbitan el planeta */}
-      <div data-card-item className="mt-5">
-        <p className="eyebrow">{t.ui.tourMoonsStack}</p>
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {project.technologies.map((tech) => (
-            <li key={tech} className="chip">
-              <span
-                aria-hidden="true"
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: planet.accent, boxShadow: `0 0 8px ${planet.accent}` }}
-              />
-              {tech}
-            </li>
-          ))}
-        </ul>
-      </div>
+      {/* En móvil las etiquetas de las lunas son pequeñas: el stack también va en texto */}
+      <p data-card-item className="mt-4 font-mono text-[11px] leading-relaxed text-text-secondary lg:hidden">
+        {project.technologies.join(' · ')}
+      </p>
 
-      <div data-card-item className="mt-5 flex flex-wrap items-center gap-3 md:mt-7">
+      <div data-card-item className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 md:mt-7">
         {project.demoUrl && (
           <MagneticWrapper strength={10}>
-            <a href={project.demoUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-glow group">
+            <a
+              href={project.demoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group inline-flex items-center gap-2 rounded-full py-2 pl-4 pr-2 text-sm font-medium text-white transition-colors duration-300"
+              style={{ background: `${accent}1a`, boxShadow: `inset 0 0 0 1px ${accent}66, 0 0 30px -8px ${accent}88` }}
+            >
               {t.projects.demo}
-              <ArrowUpRight size={16} className="transition-transform duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-ink transition-transform duration-300 group-hover:rotate-45">
+                <ArrowUpRight size={15} />
+              </span>
             </a>
           </MagneticWrapper>
         )}
         {project.videoUrl && (
-          <MagneticWrapper strength={10}>
-            <button onClick={() => onVideo(project.videoUrl!)} className={`btn ${project.demoUrl ? 'btn-ghost' : 'btn-primary'}`}>
-              <Play size={15} />
-              {t.projects.video}
-            </button>
-          </MagneticWrapper>
+          <button
+            onClick={() => onVideo(project.videoUrl!)}
+            className="group inline-flex items-center gap-2 text-sm font-medium text-white/85 transition-colors hover:text-white"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-full" style={{ boxShadow: `inset 0 0 0 1px ${accent}88` }}>
+              <Play size={12} className="translate-x-px" />
+            </span>
+            {t.projects.video}
+          </button>
         )}
         {project.codeUrl ? (
-          <MagneticWrapper strength={10}>
-            <a href={project.codeUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
-              <Github size={16} />
-              {t.projects.code}
-            </a>
-          </MagneticWrapper>
+          <a
+            href={project.codeUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 text-sm font-medium text-white/85 transition-colors hover:text-white"
+          >
+            <Github size={16} />
+            {t.projects.code}
+          </a>
         ) : (
-          <span className="inline-flex items-center gap-2 px-2 font-mono text-xs text-text-secondary/70" title={t.projects.error}>
-            <Lock size={13} />
+          <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-text-secondary/70" title={t.projects.error}>
+            <Lock size={12} />
             {t.ui.privateCode}
           </span>
         )}
@@ -365,7 +409,6 @@ const Projects: React.FC = () => {
   const sectionRef = useRef<HTMLElement>(null);
   const tourWrapRef = useRef<HTMLDivElement>(null);
   const introRef = useRef<HTMLDivElement>(null);
-  const tourRef = useRef<TourState>({ stop: 0 });
   const activeRef = useRef(-1);
   const projects = useMemo(() => getProjects(language), [language]);
   const [active, setActive] = useState(-1);
@@ -410,7 +453,6 @@ const Projects: React.FC = () => {
       // Pasos: 0 = intro (vista general), i + 1 = proyecto i, último = vista general final
       const k = Math.floor(value);
       const stop = k + smoothstep(0.22, 0.78, value - k);
-      tourRef.current.stop = stop;
 
       const rounded = Math.round(stop);
       const nextActive = rounded >= 1 && rounded <= projects.length ? rounded - 1 : -1;
@@ -475,14 +517,15 @@ const Projects: React.FC = () => {
           label={t.nav.projects}
           title={t.ui.projectsHeading}
           intro={t.ui.projectsIntro}
+          station={{ code: '02', name: t.ui.stationOrbits, color: '#5eead4' }}
           className="mb-4 md:mb-6"
         />
       </div>
 
       <div ref={tourWrapRef} className="relative">
         {/* Escenario fijo: la escena 3D y el HUD */}
-        <div className="sticky top-0 h-[100svh] w-full overflow-hidden" style={{ maskImage: STAGE_MASK, WebkitMaskImage: STAGE_MASK }}>
-          <SolarSystem projects={projects} tour={tourRef} language={language} onSelect={goToProject} />
+        {/* El sistema solar se dibuja en el canvas global (Cosmos); aquí solo queda el HUD */}
+        <div className="pointer-events-none sticky top-0 h-[100svh] w-full overflow-hidden">
 
           <nav
             aria-label={t.ui.tourNav}
@@ -511,7 +554,7 @@ const Projects: React.FC = () => {
 
         {/* Pasos del recorrido, superpuestos al escenario */}
         <div className="pointer-events-none relative z-10 -mt-[100svh]">
-          <div ref={introRef} data-step className="relative h-[100svh]">
+          <div ref={introRef} data-step data-cam="overview" className="relative h-[100svh]">
             <p className="eyebrow absolute inset-x-5 bottom-24 text-center md:bottom-16">{t.ui.tourHint}</p>
           </div>
 
@@ -520,6 +563,7 @@ const Projects: React.FC = () => {
               key={project.id}
               id={`project-${project.id}`}
               data-step
+              data-cam={index < PLANETS.length ? `planet-${index}` : 'overview'}
               className="relative flex min-h-[100svh] items-end pb-6 lg:items-center lg:pb-0"
             >
               <div className="section-shell w-full">
@@ -532,7 +576,7 @@ const Projects: React.FC = () => {
             </div>
           ))}
 
-          <div data-step className="h-[70svh]" />
+          <div data-step data-cam="overview-end" className="h-[70svh]" />
         </div>
       </div>
 

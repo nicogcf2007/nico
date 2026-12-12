@@ -172,7 +172,7 @@ const Navigator: React.FC = () => {
       <nav ref={navRef} className="relative flex items-center px-1 py-1 sm:py-1.5 space-x-1 rounded-full shadow-md">
         <div
           ref={backgroundRef}
-          className="absolute inset-0 bg-ink/70 backdrop-blur-xl backdrop-saturate-150 rounded-full -z-20 border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.35)] opacity-0"
+          className="absolute inset-0 bg-ink/85 lg:bg-ink/70 lg:backdrop-blur-md rounded-full -z-20 border border-white/[0.08] shadow-[0_8px_32px_rgba(0,0,0,0.35)] opacity-0"
         >
           <div
             ref={progressRef}

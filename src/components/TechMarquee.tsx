@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 // 'react-icons/fa' está tipado en src/types/react-icons.d.ts con solo 5 exports; estos iconos viven en fa6.
 import { FaAws, FaDocker, FaNodeJs, FaPython, FaReact } from 'react-icons/fa6';
 import { SiAstro, SiFastapi, SiGreensock, SiMysql, SiNextdotjs, SiPostgresql, SiTailwindcss, SiThreedotjs, SiTypescript } from 'react-icons/si';
@@ -58,11 +58,25 @@ const renderItems = (list: Technology[], hidden: boolean, size: number, itemClas
 
 const TechMarquee: React.FC = () => {
   const { t } = useLanguage();
+  const marqueeRef = useRef<HTMLDivElement>(null);
+
+  // Pausa la animación CSS cuando la marquesina sale del viewport (ver .tech-marquee[data-offscreen]).
+  useEffect(() => {
+    const el = marqueeRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      el.dataset.offscreen = entry.isIntersecting ? 'false' : 'true';
+    });
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <section aria-label={t.ui.stackBand} className="relative py-10">
       <p className="eyebrow mb-6 text-center">{t.ui.stackBand}</p>
-      <div className="tech-marquee marquee-mask flex flex-col gap-4 overflow-hidden">
+      <div ref={marqueeRef} className="tech-marquee marquee-mask flex flex-col gap-4 overflow-hidden">
         <div className="tech-marquee-track">
           {renderItems(technologies, false, ICON_SIZE, 'text-lg')}
           {renderItems(technologies, true, ICON_SIZE, 'text-lg')}

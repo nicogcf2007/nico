@@ -75,6 +75,8 @@ const OptimizedImage: React.FC<OptimizedImageProps> = ({
           scale: 1,
           duration: 0.8,
           ease: 'power3.out',
+          // Al terminar, quita filter/clip-path: dejarlos fijos mantiene un filtro y una máscara por imagen para siempre.
+          clearProps: 'filter,clipPath',
         }
       );
     });

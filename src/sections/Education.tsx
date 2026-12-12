@@ -47,7 +47,7 @@ const Education: React.FC = () => {
   useReveal(sectionRef);
 
   return (
-    <section ref={sectionRef} id="education" className="relative py-24 md:py-32">
+    <section ref={sectionRef} id="education" data-cam="belt" className="relative py-24 md:py-32">
       <style>{`
         @keyframes float {
           0%, 100% { transform: translateY(0); }
@@ -55,9 +55,15 @@ const Education: React.FC = () => {
         }
       `}</style>
       <div className="section-shell">
-        <SectionHeading index="03" label={t.nav.education} title={t.ui.educationHeading} />
+        <SectionHeading
+          index="03"
+          label={t.nav.education}
+          title={t.ui.educationHeading}
+          station={{ code: '04', name: t.ui.stationBelt, color: '#c4b5fd' }}
+        />
 
-        <div className="mt-14 grid gap-5 md:grid-cols-2">
+        {/* Tarjetas limitadas al ~55 % izquierdo en escritorio; el cinturón de asteroides queda a la derecha */}
+        <div className="mt-14 grid gap-5 md:grid-cols-2 lg:max-w-[55%]">
           {t.education.items.map((item, index) => (
             <article
               key={item.degree}

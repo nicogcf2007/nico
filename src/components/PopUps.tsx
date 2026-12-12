@@ -18,7 +18,7 @@ const PopupBase: React.FC<PopupProps> = ({ isOpen, onClose, children, title }) =
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 bg-ink/90"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -73,7 +73,7 @@ export const VideoPopup: React.FC<VideoPopupProps> = ({ isOpen, onClose, videoUr
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 bg-ink/90"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -150,7 +150,7 @@ export const ImagePopup: React.FC<ImagePopupProps> = ({ isOpen, onClose, imageUr
     <AnimatePresence>
       {isOpen && (
         <motion.div
-          className="flex fixed inset-0 z-50 justify-center items-center p-4 backdrop-blur-md bg-ink/80"
+          className="flex fixed inset-0 z-50 justify-center items-center p-4 bg-ink/90"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

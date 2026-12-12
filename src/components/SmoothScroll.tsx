@@ -16,13 +16,16 @@ export default function SmoothScroll() {
 
     lenis.on('scroll', ScrollTrigger.update);
 
-    gsap.ticker.add((time) => {
+    const raf = (time: number) => {
       lenis.raf(time * 1000);
-    });
+    };
 
+    gsap.ticker.add(raf);
     gsap.ticker.lagSmoothing(0);
 
     return () => {
+      // Sin esto el ticker de GSAP seguía llamando a un Lenis destruido en cada frame.
+      gsap.ticker.remove(raf);
       (window as any).lenis = undefined;
       lenis.destroy();
     };

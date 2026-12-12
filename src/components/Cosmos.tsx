@@ -1,20 +1,20 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+/**
+ * Cosmos: un único canvas WebGL fijo detrás de toda la página.
+ * La página es un viaje por el sistema solar: cada elemento con `data-cam="<pose>"` es una parada
+ * de cámara y el scroll interpola entre las paradas (ver poseFor). Poses:
+ *   approach · overview · planet-<i> · overview-end · sun · belt · edge · deep
+ * Un solo renderer para todo (antes había dos), resolución adaptativa según los FPS,
+ * pausa con la pestaña oculta y shaders más baratos en móvil.
+ */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import type { Project } from '../utils/projects';
-import { PLANETS, ASTEROID_BELT, planetSide, type PlanetConfig, type TourState } from '../utils/planets';
-
-if (typeof window !== 'undefined') gsap.registerPlugin(ScrollTrigger);
-
-interface SolarSystemProps {
-  projects: Project[];
-  tour: React.MutableRefObject<TourState>;
-  language: 'es' | 'en';
-  onSelect: (index: number) => void;   // click on a planet or its label
-}
+import { getProjects } from '../utils/projects';
+import { useLanguage } from '../hooks/useLanguage';
+import { PLANETS, ASTEROID_BELT, planetSide, type PlanetConfig } from '../utils/planets';
+import { scrollToCentered, measureStops, journeyState, type CamStop } from '../utils/journey';
 
 const MAX_MOONS = 6;
 const OUTER_ORBIT = Math.max(...PLANETS.map((p) => p.orbit));
@@ -25,6 +25,24 @@ const LANDSCAPE_Z = 27 * LANDSCAPE_SCALE;
 const PORTRAIT_FIT = OUTER_ORBIT + 2.2;
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const WHITE = new THREE.Color(1, 1, 1);
+const ORIGIN = new THREE.Vector3();
+const SAFE_R = 13;   // radio mínimo (respecto al sol) de la cámara a mitad de un vuelo
+/** Luz dominante de cada parada: tiñe la nebulosa y, vía --scene-accent, el vidrio de la interfaz. */
+const STOP_COLORS: Record<string, string> = {
+  approach: '#a5b4fc',
+  overview: '#a5b4fc',
+  'overview-end': '#a5b4fc',
+  sun: '#fbbf24',
+  belt: '#c4b5fd',
+  edge: '#7dd3fc',
+  deep: '#818cf8',
+};
+const colorForStop = (key: string, out: THREE.Color): THREE.Color => {
+  const m = /^planet-(\d+)$/.exec(key);
+  const planet = m ? PLANETS[Number(m[1])] : undefined;
+  return out.set(planet ? planet.accent : STOP_COLORS[key] ?? STOP_COLORS.overview);
+};
+const INTERACTIVE = 'a, button, input, textarea, select, label, [role="button"], [data-interactive="true"]';
 
 const hash01 = (x: number): number => {
   const s = Math.sin(x * 127.1 + 311.7) * 43758.5453;
@@ -81,7 +99,7 @@ const NOISE = /* glsl */ `
     return mix(mix(mix(hash3(i), hash3(i + vec3(1.0,0.0,0.0)), f.x), mix(hash3(i + vec3(0.0,1.0,0.0)), hash3(i + vec3(1.0,1.0,0.0)), f.x), f.y),
                mix(mix(hash3(i + vec3(0.0,0.0,1.0)), hash3(i + vec3(1.0,0.0,1.0)), f.x), mix(hash3(i + vec3(0.0,1.0,1.0)), hash3(i + vec3(1.0,1.0,1.0)), f.x), f.y), f.z);
   }
-  float fbm(vec3 p){ float v = 0.0; float a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise3(p); p *= 2.02; a *= 0.5; } return v; }
+  float fbm(vec3 p){ float v = 0.0; float a = 0.5; for (int i = 0; i < OCT; i++) { v += a * noise3(p); p *= 2.02; a *= 0.5; } return v; }
 `;
 
 // ---------- Sol ----------
@@ -182,7 +200,7 @@ const PLANET_FRAG = /* glsl */ `
     vec3 n = normalize(vObj);
 
     // Bump: gradiente por diferencias finitas sobre la esfera
-    float bumpK = uType < 0.5 ? 0.0 : (uType < 1.5 ? 0.22 : (uType < 2.5 ? 0.08 : 0.35));
+    float bumpK = BUMP < 0.5 ? 0.0 : uType < 0.5 ? 0.0 : (uType < 1.5 ? 0.22 : (uType < 2.5 ? 0.08 : 0.35));
     vec3 nb = n;
     if (bumpK > 0.0) {
       vec3 ref = abs(n.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
@@ -366,6 +384,7 @@ const MOON_FRAG = /* glsl */ `
 
 // ---------- Cinturón de asteroides ----------
 const BELT_VERT = /* glsl */ `
+  uniform float uNear; uniform float uScale;
   varying vec3 vN; varying vec3 vW;
   void main(){
 #ifdef USE_INSTANCING
@@ -374,8 +393,8 @@ const BELT_VERT = /* glsl */ `
     mat4 im = mat4(1.0);
 #endif
     vec4 center = modelMatrix * im * vec4(0.0, 0.0, 0.0, 1.0);
-    float near = smoothstep(1.2, 4.5, distance(cameraPosition, center.xyz));   // rocas junto a la cámara se encogen
-    vec4 wp = modelMatrix * im * vec4(position * near, 1.0);
+    float near = smoothstep(uNear * 0.22, uNear, distance(cameraPosition, center.xyz));   // rocas junto a la cámara se encogen
+    vec4 wp = modelMatrix * im * vec4(position * near * uScale, 1.0);
     vW = wp.xyz;
     vN = normalize(mat3(modelMatrix) * mat3(im) * normal);
     gl_Position = projectionMatrix * viewMatrix * wp;
@@ -433,17 +452,103 @@ const makeHalo = (): THREE.CanvasTexture => {
   return new THREE.CanvasTexture(c);
 };
 
-const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) => {
+// ---------- Cometa (cola de partículas orientada lejos del sol) ----------
+const TAIL_VERT = /* glsl */ `
+  attribute float aT; attribute vec3 aOff; attribute float aKind;
+  uniform vec3 uHead; uniform vec3 uDir; uniform vec3 uVel; uniform float uLen; uniform float uPR; uniform float uTime;
+  varying float vA; varying float vKind;
+  void main(){
+    float t = aT;
+    // Cola de iones recta (azul) y de polvo curvada hacia atrás en la órbita (cálida)
+    vec3 p = uHead + uDir * t * uLen * (aKind > 0.5 ? 0.8 : 1.0);
+    p -= uVel * t * t * uLen * 0.45 * aKind;
+    p += aOff * t * uLen * (0.05 + 0.1 * aKind) * (0.8 + 0.2 * sin(uTime * 2.0 + aT * 30.0));
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vA = pow(1.0 - t, 1.6) * (aKind > 0.5 ? 0.55 : 0.8);
+    vKind = aKind;
+    gl_PointSize = clamp((1.0 - t * 0.6) * (aKind > 0.5 ? 9.0 : 6.0) * uPR * 18.0 / -mv.z, 0.0, 28.0 * uPR);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const TAIL_FRAG = /* glsl */ `
+  varying float vA; varying float vKind;
+  void main(){
+    float d = length(gl_PointCoord - vec2(0.5));
+    float a = (1.0 - smoothstep(0.0, 0.5, d)) * vA;
+    vec3 col = mix(vec3(0.55, 0.8, 1.0), vec3(1.0, 0.85, 0.62), vKind);
+    gl_FragColor = vec4(col, a);
+  }
+`;
+
+const makeGlowTexture = (stops: [number, string][]): THREE.CanvasTexture => {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  stops.forEach(([o, col]) => grad.addColorStop(o, col));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+};
+
+/** Nebulosa pintada una sola vez en un lienzo 2D (equirectangular): coste por frame casi nulo. */
+const makeNebula = (rand: () => number): THREE.CanvasTexture => {
+  const W = 1024;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d')!;
+  // Banda galáctica tenue a lo largo del ecuador
+  const band = g.createLinearGradient(0, H * 0.3, 0, H * 0.7);
+  band.addColorStop(0, 'rgba(40,50,120,0)');
+  band.addColorStop(0.5, 'rgba(70,80,160,0.1)');
+  band.addColorStop(1, 'rgba(40,50,120,0)');
+  g.fillStyle = band;
+  g.fillRect(0, 0, W, H);
+  const blobs: [number, number, number, string][] = [
+    [0.62, 0.42, 0.22, '70,80,190'],
+    [0.22, 0.55, 0.2, '40,90,170'],
+    [0.84, 0.6, 0.14, '110,70,190'],
+    [0.4, 0.36, 0.12, '30,120,150'],
+    [0.08, 0.45, 0.1, '60,60,150'],
+  ];
+  blobs.forEach(([x, y, r, rgb]) => {
+    for (let k = 0; k < 7; k++) {
+      const cx = (x + (rand() - 0.5) * r * 0.8) * W;
+      const cy = (y + (rand() - 0.5) * r * 0.6) * H;
+      const rr = r * W * (0.35 + rand() * 0.5);
+      const grad = g.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      grad.addColorStop(0, `rgba(${rgb},${0.06 + rand() * 0.06})`);
+      grad.addColorStop(1, `rgba(${rgb},0)`);
+      g.fillStyle = grad;
+      g.fillRect(0, 0, W, H);
+    }
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+};
+
+/** Peso de la parada k para el valor del viaje (1 = detenida ahí, 0 = lejos). */
+const stopWeight = (k: number, value: number): number => {
+  const d = Math.abs(value - k);
+  return d >= 1 ? 0 : 1 - smootherstep(Math.min(1, d * 1.6));
+};
+
+const Cosmos = () => {
+  const { language } = useLanguage();
+  const projects = useMemo(() => getProjects(language), [language]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const labelRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const labelRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const moonLabelRefs = useRef<(HTMLSpanElement | null)[][]>([]);
   const hoverRef = useRef(-1);
+  const hudRef = useRef<SVGSVGElement>(null);
   const [hovered, setHovered] = useState(-1);
-
-  // Props leídas por el bucle sin re-ejecutar el efecto
-  const latest = useRef({ tour, onSelect });
-  latest.current = { tour, onSelect };
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
 
   const planetCount = Math.min(projects.length, PLANETS.length);
 
@@ -452,11 +557,15 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     const canvas = canvasRef.current;
     if (!wrap || !canvas) return;
 
-    const N = Math.min(projects.length, PLANETS.length);
+    const N = Math.min(projectsRef.current.length, PLANETS.length);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const isMobile = window.matchMedia('(max-width: 767px)').matches;
-    const seg = isMobile ? 48 : 96;
-    const moonSeg = isMobile ? 16 : 24;
+    const isMobile = window.matchMedia('(max-width: 767px), (pointer: coarse)').matches;
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const lowEnd = isMobile && (navigator.hardwareConcurrency || 8) <= 4;
+    const seg = isMobile ? 40 : 64;
+    const moonSeg = isMobile ? 12 : 20;
+    const DEF = { OCT: isMobile ? '3' : '5' };
+    const PLANET_DEF = { ...DEF, BUMP: isMobile ? '0.0' : '1.0' };
 
     const owned: { dispose: () => void }[] = [];
     const track = <T extends { dispose: () => void }>(x: T): T => {
@@ -471,12 +580,21 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       return seedRng / 2147483647;
     };
 
-    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isMobile, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isMobile ? 1.25 : 1.6));
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: !isMobile, powerPreference: 'high-performance' });
+    } catch {
+      return; // sin WebGL: queda el degradado CSS de fondo
+    }
+    // Resolución adaptativa: empieza alta y baja si los FPS caen
+    const maxDpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
+    const minDpr = Math.min(maxDpr, isMobile ? 0.7 : 0.85);
+    let dpr = lowEnd ? Math.min(maxDpr, 1) : maxDpr;
+    renderer.setPixelRatio(dpr);
     renderer.setClearColor(0x000000, 0);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 300);
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 1200);
     const system = new THREE.Group();
     scene.add(system);
 
@@ -493,7 +611,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     const vTmp = new THREE.Vector3();
     const vClose = new THREE.Vector3();
 
-    // --- Intro (GSAP) ---
+    // --- Intro al cargar (GSAP) ---
     const intro = {
       dolly: reduced ? 0 : 1,
       sun: reduced ? 1 : 0.001,
@@ -503,6 +621,48 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     };
     const pops: { v: number }[] = [];
 
+    // --- Fondo: nebulosa estática y estrellas ---
+    const nebTex = track(makeNebula(rand));
+    const nebMat = track(new THREE.MeshBasicMaterial({ map: nebTex, side: THREE.BackSide, transparent: true, depthWrite: false, opacity: 0.9 }));
+    const nebula = new THREE.Mesh(track(new THREE.SphereGeometry(420, 32, 16)), nebMat);
+    nebula.rotation.set(0.35, 0.8, 0.15);
+    scene.add(nebula);
+
+    const starCount = isMobile ? 900 : 2200;
+    const starPos = new Float32Array(starCount * 3);
+    const starCol = new Float32Array(starCount * 3);
+    const starSize = new Float32Array(starCount);
+    const starSeed = new Float32Array(starCount);
+    const palette = [new THREE.Color('#c7d2fe'), new THREE.Color('#e9d5ff'), new THREE.Color('#fbcfe8'), new THREE.Color('#a5b4fc'), new THREE.Color('#ffffff')];
+    for (let k = 0; k < starCount; k++) {
+      const u = rand() * 2 - 1;
+      const th = rand() * Math.PI * 2;
+      const sr = Math.sqrt(1 - u * u);
+      const R = 170 + rand() * 200;
+      starPos[k * 3] = sr * Math.cos(th) * R;
+      starPos[k * 3 + 1] = u * R;
+      starPos[k * 3 + 2] = sr * Math.sin(th) * R;
+      const c = palette[Math.floor(rand() * palette.length)];
+      starCol[k * 3] = c.r;
+      starCol[k * 3 + 1] = c.g;
+      starCol[k * 3 + 2] = c.b;
+      starSize[k] = 0.7 + Math.pow(rand(), 3) * 2.4;
+      starSeed[k] = rand();
+    }
+    const starGeo = track(new THREE.BufferGeometry());
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('aColor', new THREE.BufferAttribute(starCol, 3));
+    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
+    starGeo.setAttribute('aSeed', new THREE.BufferAttribute(starSeed, 1));
+    const starMat = track(new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uPR: { value: dpr } },
+      vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    const stars = new THREE.Points(starGeo, starMat);
+    stars.frustumCulled = false;
+    scene.add(stars);
+
     // --- Sol ---
     const sunGroup = new THREE.Group();
     system.add(sunGroup);
@@ -510,13 +670,13 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     const flareUniforms = { uTime: { value: 0 } };
     const sun = new THREE.Mesh(
       track(new THREE.SphereGeometry(2.6, seg, seg)),
-      track(new THREE.ShaderMaterial({ uniforms: sunUniforms, vertexShader: SUN_VERT, fragmentShader: SUN_FRAG }))
+      track(new THREE.ShaderMaterial({ defines: DEF, uniforms: sunUniforms, vertexShader: SUN_VERT, fragmentShader: SUN_FRAG }))
     );
     sunGroup.add(sun);
     const flare = new THREE.Mesh(
       track(new THREE.SphereGeometry(3.5, seg, seg)),
       track(new THREE.ShaderMaterial({
-        uniforms: flareUniforms, vertexShader: SUN_VERT, fragmentShader: FLARE_FRAG,
+        defines: DEF, uniforms: flareUniforms, vertexShader: SUN_VERT, fragmentShader: FLARE_FRAG,
         transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide,
       }))
     );
@@ -536,7 +696,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     halo.scale.set(17, 17, 1);
     sunGroup.add(halo);
     const bloomMat = track(new THREE.SpriteMaterial({
-      map: haloTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.35,
+      map: haloTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.16,
     }));
     const bloom = new THREE.Sprite(bloomMat);
     bloom.scale.set(46, 46, 1);
@@ -555,6 +715,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
 
       const rot = new THREE.Matrix3();
       const mat = track(new THREE.ShaderMaterial({
+        defines: PLANET_DEF,
         uniforms: {
           uA: { value: new THREE.Color(cfg.a) },
           uB: { value: new THREE.Color(cfg.b) },
@@ -582,6 +743,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       let cloudMat: THREE.ShaderMaterial | null = null;
       if (cfg.type === 2) {
         cloudMat = track(new THREE.ShaderMaterial({
+          defines: DEF,
           uniforms: { uTime: { value: 0 }, uSeed: { value: seedBase } },
           vertexShader: PLANET_VERT, fragmentShader: CLOUD_FRAG,
           transparent: true, depthWrite: false,
@@ -595,6 +757,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         const inner = cfg.radius * 1.45;
         const outer = cfg.radius * 2.5;
         ringMat = track(new THREE.ShaderMaterial({
+          defines: DEF,
           uniforms: {
             uColor: { value: new THREE.Color(cfg.c) },
             uInner: { value: inner },
@@ -605,7 +768,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
           vertexShader: RING_VERT, fragmentShader: RING_FRAG,
           transparent: true, side: THREE.DoubleSide, depthWrite: false,
         }));
-        const ring = new THREE.Mesh(track(new THREE.RingGeometry(inner, outer, 160, 1)), ringMat);
+        const ring = new THREE.Mesh(track(new THREE.RingGeometry(inner, outer, isMobile ? 96 : 160, 1)), ringMat);
         ring.rotation.x = -Math.PI / 2;        // plano horizontal dentro del eje inclinado
         tiltG.add(ring);
       }
@@ -621,7 +784,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
 
       // Lunas = tecnologías del proyecto
       const moons: MoonRig[] = [];
-      const techs = projects[i].technologies.slice(0, MAX_MOONS);
+      const techs = projectsRef.current[i].technologies.slice(0, MAX_MOONS);
       techs.forEach((_, m) => {
         const sd = seedBase + m * 13.7 + 3.1;
         const frac = techs.length > 1 ? m / (techs.length - 1) : 0.3;
@@ -635,6 +798,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         mp.rotation.x = incl;
         tiltG.add(mp);
         const moonMat = track(new THREE.ShaderMaterial({
+          defines: DEF,
           uniforms: {
             uTint: { value: new THREE.Color('#9b97a8').lerp(new THREE.Color(cfg.c), 0.35) },
             uSeed: { value: sd },
@@ -665,7 +829,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
     const meshes = rigs.map((r) => r.mesh);
 
     // --- Cinturón de asteroides (InstancedMesh con roca irregular) ---
-    const beltCount = isMobile ? 220 : 700;
+    const beltCount = lowEnd ? 350 : isMobile ? 600 : 1600;
     const rockGeo = track(new THREE.IcosahedronGeometry(1, 1));
     {
       const pa = rockGeo.attributes.position as THREE.BufferAttribute;
@@ -673,62 +837,80 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         const x = pa.getX(vi);
         const y = pa.getY(vi);
         const z = pa.getZ(vi);
-        const k = 0.8 + 0.4 * hashXYZ(x, y, z);   // mismo factor para vértices coincidentes
-        pa.setXYZ(vi, x * k, y * k, z * k);
+        const k = 0.75 + 0.5 * hashXYZ(x, y, z);   // mismo factor para vértices coincidentes
+        pa.setXYZ(vi, x * k, y * k * 0.8, z * k);
       }
       rockGeo.computeVertexNormals();
     }
     const beltMat = track(new THREE.ShaderMaterial({
-      uniforms: { uTint: { value: new THREE.Color('#a49cc9') } },
+      uniforms: { uTint: { value: new THREE.Color('#a49cc9') }, uNear: { value: 4.5 }, uScale: { value: 1 } },
       vertexShader: BELT_VERT, fragmentShader: BELT_FRAG,
     }));
     const belt = new THREE.InstancedMesh(rockGeo, beltMat, beltCount);
     const dummy = new THREE.Object3D();
     for (let k = 0; k < beltCount; k++) {
-      const r = ASTEROID_BELT.inner + rand() * (ASTEROID_BELT.outer - ASTEROID_BELT.inner);
+      // Más densidad en el centro del cinturón
+      const tr = (rand() + rand()) / 2;
+      const r = ASTEROID_BELT.inner + tr * (ASTEROID_BELT.outer - ASTEROID_BELT.inner);
       const a = rand() * Math.PI * 2;
-      dummy.position.set(Math.cos(a) * r, (rand() - 0.5) * 0.5, Math.sin(a) * r);
+      dummy.position.set(Math.cos(a) * r, (rand() - 0.5) * 0.55, Math.sin(a) * r);
       dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
-      dummy.scale.setScalar(0.03 + Math.pow(rand(), 1.6) * 0.08);
+      dummy.scale.setScalar(0.025 + Math.pow(rand(), 2.4) * 0.2);
       dummy.updateMatrix();
       belt.setMatrixAt(k, dummy.matrix);
     }
     belt.instanceMatrix.needsUpdate = true;
+    belt.frustumCulled = false;
     system.add(belt);
 
-    // --- Polvo / estrellas locales (cáscara lejana) ---
-    const starCount = isMobile ? 500 : 1500;
-    const starPos = new Float32Array(starCount * 3);
-    const starCol = new Float32Array(starCount * 3);
-    const starSize = new Float32Array(starCount);
-    const starSeed = new Float32Array(starCount);
-    const palette = [new THREE.Color('#c7d2fe'), new THREE.Color('#e9d5ff'), new THREE.Color('#fbcfe8'), new THREE.Color('#a5b4fc')];
-    for (let k = 0; k < starCount; k++) {
-      const u = rand() * 2 - 1;
-      const th = rand() * Math.PI * 2;
-      const sr = Math.sqrt(1 - u * u);
-      const R = 60 + rand() * 60;
-      starPos[k * 3] = sr * Math.cos(th) * R;
-      starPos[k * 3 + 1] = u * R;
-      starPos[k * 3 + 2] = sr * Math.sin(th) * R;
-      const c = palette[Math.floor(rand() * palette.length)];
-      starCol[k * 3] = c.r;
-      starCol[k * 3 + 1] = c.g;
-      starCol[k * 3 + 2] = c.b;
-      starSize[k] = 0.8 + rand() * 1.6;
-      starSeed[k] = rand();
+    // --- Cometa ---
+    const comet = new THREE.Group();
+    comet.rotation.set(0.42, 2.3, -0.18);       // plano orbital inclinado
+    system.add(comet);
+    const cometOrbit = { a: 34, e: 0.83, period: 95 };
+    const cometB = cometOrbit.a * Math.sqrt(1 - cometOrbit.e * cometOrbit.e);
+    const cometHeadTex = track(makeGlowTexture([[0, 'rgba(235,248,255,1)'], [0.15, 'rgba(160,215,255,0.7)'], [0.5, 'rgba(90,150,255,0.15)'], [1, 'rgba(60,120,255,0)']]));
+    const cometHead = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: cometHeadTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })));
+    cometHead.scale.set(2.2, 2.2, 1);
+    comet.add(cometHead);
+    const tailCount = isMobile ? 160 : 320;
+    const tailT = new Float32Array(tailCount);
+    const tailOff = new Float32Array(tailCount * 3);
+    const tailKind = new Float32Array(tailCount);
+    for (let k = 0; k < tailCount; k++) {
+      tailT[k] = Math.pow(rand(), 0.8);
+      tailOff[k * 3] = rand() * 2 - 1;
+      tailOff[k * 3 + 1] = rand() * 2 - 1;
+      tailOff[k * 3 + 2] = rand() * 2 - 1;
+      tailKind[k] = k % 2;
     }
-    const starGeo = track(new THREE.BufferGeometry());
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('aColor', new THREE.BufferAttribute(starCol, 3));
-    starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
-    starGeo.setAttribute('aSeed', new THREE.BufferAttribute(starSeed, 1));
-    const starMat = track(new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uPR: { value: renderer.getPixelRatio() } },
-      vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
+    const tailGeo = track(new THREE.BufferGeometry());
+    tailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tailCount * 3), 3));
+    tailGeo.setAttribute('aT', new THREE.BufferAttribute(tailT, 1));
+    tailGeo.setAttribute('aOff', new THREE.BufferAttribute(tailOff, 3));
+    tailGeo.setAttribute('aKind', new THREE.BufferAttribute(tailKind, 1));
+    const tailMat = track(new THREE.ShaderMaterial({
+      uniforms: {
+        uHead: { value: new THREE.Vector3() }, uDir: { value: new THREE.Vector3(1, 0, 0) }, uVel: { value: new THREE.Vector3(0, 0, 1) },
+        uLen: { value: 6 }, uPR: { value: dpr }, uTime: { value: 0 },
+      },
+      vertexShader: TAIL_VERT, fragmentShader: TAIL_FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
-    scene.add(new THREE.Points(starGeo, starMat));
+    const tail = new THREE.Points(tailGeo, tailMat);
+    tail.frustumCulled = false;
+    comet.add(tail);
+    const cometLocal = new THREE.Vector3();
+    const cometPrev = new THREE.Vector3();
+    let cometM = 2.6;   // anomalía media inicial: entrando hacia el sol
+    const cometWorld = new THREE.Vector3();
+    const cometVel = new THREE.Vector3(0, 0, 1);
+    const placeComet = () => {
+      // Kepler: E - e·sinE = M (Newton, 4 iteraciones)
+      let E = cometM;
+      for (let it = 0; it < 4; it++) E -= (E - cometOrbit.e * Math.sin(E) - cometM) / (1 - cometOrbit.e * Math.cos(E));
+      cometLocal.set(cometOrbit.a * (Math.cos(E) - cometOrbit.e), 0, cometB * Math.sin(E));
+    };
 
     // --- Poses de cámara ---
     const overA = makePose();
@@ -752,6 +934,20 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       overB.fov = overA.fov;
     };
 
+    /** Mira a `target` de modo que aparezca en (sx, sy) de la pantalla (-1..1, aprox.). */
+    const aim = (out: Pose, target: THREE.Vector3, sx: number, sy: number) => {
+      vF.subVectors(target, out.pos).normalize();
+      vR.crossVectors(vF, WORLD_UP).normalize();
+      vU.crossVectors(vR, vF).normalize();
+      const halfH = out.pos.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(out.fov / 2));
+      out.look.copy(target).addScaledVector(vR, -sx * halfH * camera.aspect).addScaledVector(vU, -sy * halfH);
+    };
+
+    /** Cámara en coordenadas esféricas alrededor del origen. */
+    const orbitCam = (out: Pose, dist: number, az: number, el: number) => {
+      out.pos.set(dist * Math.cos(el) * Math.sin(az), dist * Math.sin(el), dist * Math.cos(el) * Math.cos(az));
+    };
+
     const computeFocus = (i: number, out: Pose) => {
       const rig = rigs[i];
       const portrait = camera.aspect < 1;
@@ -761,31 +957,73 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       vDir.set(-vT.x, 0, -vT.z);
       if (vDir.lengthSq() < 1e-6) vDir.set(0, 0, 1);
       else vDir.normalize();
-      vDir.applyAxisAngle(WORLD_UP, planetSide(i) === 'left' ? -1.08 : 1.08);
+      vDir.applyAxisAngle(WORLD_UP, planetSide(i) === 'left' ? 1.08 : -1.08);
       const el = 0.32;
       out.pos.copy(vT).addScaledVector(vDir, dist * Math.cos(el));
       out.pos.y += dist * Math.sin(el);
       out.fov = portrait ? 56 : 38;
-
-      vF.subVectors(vT, out.pos).normalize();
-      vR.crossVectors(vF, WORLD_UP).normalize();
-      vU.crossVectors(vR, vF).normalize();
-      const halfH = dist * Math.tan(THREE.MathUtils.degToRad(out.fov / 2));
-      out.look.copy(vT);
-      if (portrait) {
-        // Planeta en la parte superior (~32 % desde arriba)
-        out.look.addScaledVector(vU, -halfH * 0.36);
-      } else {
-        // Planeta en su mitad (~28 % desde el borde)
-        const sign = planetSide(i) === 'left' ? 1 : -1;
-        out.look.addScaledVector(vR, sign * halfH * camera.aspect * 0.42);
-      }
+      // Retrato: planeta arriba (~32 % desde arriba); apaisado: planeta en su mitad (~28 % del borde)
+      aim(out, vT, portrait ? 0 : planetSide(i) === 'left' ? -0.42 : 0.42, portrait ? 0.36 : 0);
     };
 
-    const poseFor = (idx: number, out: Pose) => {
-      if (idx <= 0) copyPose(overA, out);
-      else if (idx > N) copyPose(overB, out);
-      else computeFocus(idx - 1, out);
+    // drift: desplazamiento crudo respecto a la parada (-1..1): movimiento lento mientras se lee
+    const poseFor = (key: string, drift: number, out: Pose) => {
+      const portrait = camera.aspect < 1;
+      const d = drift;
+      switch (key) {
+        case 'approach': {
+          // Llegada: el sistema entero a lo lejos (a la derecha en escritorio, abajo en móvil)
+          out.fov = portrait ? 56 : 38;
+          orbitCam(out, (portrait ? 120 : 66) * (1 - Math.max(0, d) * 0.25), -0.62 + d * 0.25, portrait ? 0.55 : 0.4);
+          aim(out, ORIGIN, portrait ? 0.1 : 0.44, portrait ? -0.62 : -0.02);
+          return;
+        }
+        case 'overview':
+          copyPose(overA, out);
+          return;
+        case 'overview-end':
+          copyPose(overB, out);
+          return;
+        case 'sun': {
+          // Núcleo: el sol en primer plano (derecha en escritorio, arriba en móvil)
+          out.fov = portrait ? 56 : 38;
+          const away = Math.max(0, d);
+          orbitCam(out, (portrait ? 21 : 13.5) * (1 + away * 1.4), 2.3 + d * 0.6, 0.5 + d * 0.08);   // elevada: el cinturón rodea al sol en vez de cruzar el texto
+          aim(out, ORIGIN, (portrait ? 0.95 : 0.68) + away * 0.9, (portrait ? 0.78 : 0.1) + away * 0.25);
+          return;
+        }
+        case 'belt': {
+          // Vuelo rasante por fuera del cinturón, avanzando con el scroll
+          out.fov = portrait ? 60 : 44;
+          const phi = 3.7 + d * 0.5;
+          const rc = ASTEROID_BELT.outer + (portrait ? 1.6 : 1.1);
+          out.pos.set(Math.cos(phi) * rc, portrait ? 1.3 : 0.75, Math.sin(phi) * rc);
+          const ahead = phi + 0.55;
+          const rb = (ASTEROID_BELT.inner + ASTEROID_BELT.outer) / 2;
+          vP.set(Math.cos(ahead) * rb, 0, Math.sin(ahead) * rb);
+          aim(out, vP, portrait ? 0 : 0.3, portrait ? 0.22 : 0.05);
+          return;
+        }
+        case 'edge': {
+          // Confín: el sistema casi de canto, pequeño y bajo, con el cometa cruzando
+          out.fov = portrait ? 56 : 38;
+          orbitCam(out, portrait ? 90 : 58, 0.95 + d * 0.3, 0.06);
+          aim(out, ORIGIN, 0, portrait ? -0.86 : -0.8);
+          return;
+        }
+        case 'deep': {
+          out.fov = portrait ? 56 : 38;
+          orbitCam(out, portrait ? 150 : 115, 1.3 + d * 0.2, 0.2);
+          aim(out, ORIGIN, 0, portrait ? -0.86 : -0.82);
+          return;
+        }
+        default: {
+          const m = /^planet-(\d+)$/.exec(key);
+          const i = m ? Number(m[1]) : -1;
+          if (i >= 0 && i < N) computeFocus(i, out);
+          else copyPose(overA, out);
+        }
+      }
     };
 
     const PA = makePose();
@@ -802,74 +1040,202 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       computeOverview(camera.aspect);
-      camera.fov = overA.fov;
       camera.updateProjectionMatrix();
-      starMat.uniforms.uPR.value = renderer.getPixelRatio();
     };
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
 
-    // --- Interacción ---
+    // --- Paradas del viaje (medidas desde el DOM) ---
+    let stops: CamStop[] = [];
+    let anchors: (HTMLElement | null)[] = [];
+    let measureQueued = false;
+    const measure = () => {
+      measureQueued = false;
+      stops = measureStops();
+      anchors = rigs.map((_, i) => document.querySelector<HTMLElement>(`[data-cam="planet-${i}"] [data-anchor]`));
+    };
+    const queueMeasure = () => {
+      if (measureQueued) return;
+      measureQueued = true;
+      requestAnimationFrame(measure);
+    };
+    measure();
+    const bodyRo = new ResizeObserver(queueMeasure);
+    bodyRo.observe(document.body);
+    window.addEventListener('resize', queueMeasure);
+    const lateMeasures = [600, 2000, 5000].map((ms) => window.setTimeout(queueMeasure, ms));
+
+    // --- HUD de foco: retícula alrededor del planeta y línea guía hasta su texto ---
+    const hud = hudRef.current;
+    const hudRing = hud?.querySelector<SVGCircleElement>('[data-hud="ring"]') ?? null;
+    const hudTicks = hud?.querySelector<SVGCircleElement>('[data-hud="ticks"]') ?? null;
+    const hudLead = hud?.querySelector<SVGPolylineElement>('[data-hud="lead"]') ?? null;
+    const hudDot = hud?.querySelector<SVGCircleElement>('[data-hud="dot"]') ?? null;
+    let hudShown = false;
+    let hudAccent = '';
+    const hideHud = () => {
+      if (!hudShown || !hud) return;
+      hud.style.opacity = '0';
+      hudShown = false;
+    };
+    const updateHud = (i: number, w: number, time: number) => {
+      const anchor = anchors[i];
+      if (!hud || !hudRing || !hudTicks || !hudLead || !hudDot || !anchor || w < 0.01) {
+        hideHud();
+        return;
+      }
+      const ar = anchor.getBoundingClientRect();
+      if (ar.width === 0 && ar.height === 0) {
+        hideHud();
+        return;
+      }
+      const rig = rigs[i];
+      rig.mesh.getWorldPosition(v);
+      vCam.setFromMatrixColumn(camera.matrixWorld, 0);
+      vTmp.copy(v).addScaledVector(vCam, rig.cfg.radius * 1.12 * (1 + rig.hover * 0.22));
+      v.project(camera);
+      vTmp.project(camera);
+      const cx = (v.x * 0.5 + 0.5) * size.w;
+      const cy = (-v.y * 0.5 + 0.5) * size.h;
+      const rpx = Math.hypot((vTmp.x - v.x) * 0.5 * size.w, (vTmp.y - v.y) * 0.5 * size.h);
+      const ringR = rpx * 1.18 + 10;
+      const tickR = ringR + 12;
+      const ax = ar.left + ar.width / 2;
+      const ay = ar.top + ar.height / 2;
+      const dx = ax - cx;
+      const dy = ay - cy;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      const sx = cx + (dx / d) * (tickR + 6);
+      const sy = cy + (dy / d) * (tickR + 6);
+      // Tramo final recto hacia el texto (horizontal en escritorio, vertical en móvil)
+      const horiz = Math.abs(dx) > Math.abs(dy);
+      const ex = horiz ? ax - Math.sign(dx) * 40 : ax;
+      const ey = horiz ? ay : ay - Math.sign(dy) * 40;
+      const tx = horiz ? ax - Math.sign(dx) * 9 : ax;
+      const ty = horiz ? ay : ay - Math.sign(dy) * 9;
+      const k = smootherstep(Math.min(1, w));
+      const leadLen = Math.hypot(ex - sx, ey - sy) + Math.hypot(tx - ex, ty - ey);
+      hudLead.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${tx.toFixed(1)},${ty.toFixed(1)}`);
+      hudLead.style.strokeDasharray = `${leadLen}`;
+      hudLead.style.strokeDashoffset = `${leadLen * (1 - k)}`;
+      const ringC = Math.PI * 2 * ringR;
+      hudRing.setAttribute('cx', cx.toFixed(1));
+      hudRing.setAttribute('cy', cy.toFixed(1));
+      hudRing.setAttribute('r', ringR.toFixed(1));
+      hudRing.style.strokeDasharray = `${ringC}`;
+      hudRing.style.strokeDashoffset = `${ringC * (1 - k)}`;
+      const tickC = Math.PI * 2 * tickR;
+      hudTicks.setAttribute('cx', cx.toFixed(1));
+      hudTicks.setAttribute('cy', cy.toFixed(1));
+      hudTicks.setAttribute('r', tickR.toFixed(1));
+      hudTicks.style.strokeDasharray = `5 ${(tickC / 8 - 5).toFixed(2)}`;
+      hudTicks.setAttribute('transform', `rotate(${((time * 9) % 360).toFixed(2)} ${cx.toFixed(1)} ${cy.toFixed(1)})`);
+      hudDot.setAttribute('cx', sx.toFixed(1));
+      hudDot.setAttribute('cy', sy.toFixed(1));
+      if (hudAccent !== rig.cfg.accent) {
+        hudAccent = rig.cfg.accent;
+        hud.style.color = hudAccent;
+      }
+      hud.style.opacity = String(Math.min(1, w * 1.4));
+      hudShown = true;
+    };
+
+    // --- Luz de la escena ---
+    const colA = new THREE.Color();
+    const colB = new THREE.Color();
+    const sceneCol = new THREE.Color();
+    const rootStyle = document.documentElement.style;
+    let lastLight = '';
+    const applySceneLight = (keyA: string, keyB: string, e: number) => {
+      colorForStop(keyA, colA);
+      colorForStop(keyB, colB);
+      sceneCol.copy(colA).lerp(colB, e);
+      nebMat.color.copy(WHITE).lerp(sceneCol, 0.55);
+      // La interfaz solo cambia de luz al cambiar de parada (una escritura, el CSS la anima):
+      // escribir una variable de :root cada frame recalcularía los estilos de toda la página
+      const light = `#${colorForStop(e < 0.5 ? keyA : keyB, colA).getHexString()}`;
+      if (light === lastLight) return;
+      lastLight = light;
+      rootStyle.setProperty('--scene-light', light);
+    };
+
+    // --- Interacción (eventos globales: el contenido está por encima del canvas) ---
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const mouse = { x: 0, y: 0 };
-    let ovLive = 1;   // peso de la vista general (1 = overview)
+    const mouse = { x: 0, y: 0, cx: -1, cy: -1, moved: false };
+    let overLive = 0;   // peso de la vista general (planetas seleccionables)
 
     const setHover = (i: number) => {
       if (hoverRef.current === i) return;
       hoverRef.current = i;
       setHovered(i);
-      canvas.style.cursor = i >= 0 ? 'pointer' : '';
+      document.documentElement.style.cursor = i >= 0 ? 'pointer' : '';
+    };
+    const labelAt = (cx: number, cy: number): number => {
+      for (let i = 0; i < labelRefs.current.length; i++) {
+        const el = labelRefs.current[i];
+        if (!el || Number(el.style.opacity) < 0.2) continue;
+        const r = el.getBoundingClientRect();
+        if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return i;
+      }
+      return -1;
     };
     const pick = (cx: number, cy: number): number => {
-      if (ovLive <= 0.5) return -1;
-      const r = canvas.getBoundingClientRect();
-      pointer.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+      if (overLive <= 0.5) return -1;
+      const li = labelAt(cx, cy);
+      if (li >= 0) return li;
+      pointer.set((cx / size.w) * 2 - 1, -(cy / size.h) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
       const hit = raycaster.intersectObjects(meshes, false)[0];
       return hit ? rigs.findIndex((rg) => rg.mesh === hit.object) : -1;
     };
     const onMove = (e: PointerEvent) => {
-      const r = wrap.getBoundingClientRect();
-      mouse.x = ((e.clientX - r.left) / r.width) * 2 - 1;
-      mouse.y = -((e.clientY - r.top) / r.height) * 2 + 1;
-      setHover(pick(e.clientX, e.clientY));
-    };
-    const onLeave = () => {
-      mouse.x = 0;
-      mouse.y = 0;
-      setHover(-1);
+      mouse.x = (e.clientX / size.w) * 2 - 1;
+      mouse.y = -(e.clientY / size.h) * 2 + 1;
+      mouse.cx = e.clientX;
+      mouse.cy = e.clientY;
+      mouse.moved = true;
     };
     const onClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target && target.closest(INTERACTIVE)) return;
       const i = pick(e.clientX, e.clientY);
-      if (i >= 0) latest.current.onSelect(i);
+      if (i < 0) return;
+      const el = document.getElementById(`project-${projectsRef.current[i]?.id}`);
+      if (el) scrollToCentered(el);
     };
-    wrap.addEventListener('pointermove', onMove);
-    wrap.addEventListener('pointerleave', onLeave);
-    canvas.addEventListener('click', onClick);
+    if (finePointer) window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('click', onClick);
 
-    // --- Intro al entrar en la sección ---
+    // --- Intro al cargar ---
     const ctx = gsap.context(() => {
       if (reduced) return;
-      const tl = gsap.timeline({ paused: true });
-      tl.to(intro, { dolly: 0, duration: 2.6, ease: 'expo.out' }, 0)
-        .to(intro, { sun: 1, duration: 1.6, ease: 'elastic.out(1, 0.6)' }, 0.1)
-        .to(intro, { halo: 1, duration: 1.4 }, 0.2)
-        .to(intro, { orbit: 1, duration: 1.2 }, 0.5)
-        .to(pops, { v: 1, duration: 1.1, ease: 'back.out(2)', stagger: 0.15 }, 0.7)
-        .to(intro, { labels: 1, duration: 1.0 }, 1.1);
-      ScrollTrigger.create({ trigger: wrap, start: 'top 75%', once: true, onEnter: () => tl.play() });
-    }, wrap);
+      gsap.timeline({ delay: 0.15 })
+        .to(intro, { dolly: 0, duration: 3.2, ease: 'expo.out' }, 0)
+        .to(intro, { sun: 1, duration: 1.8, ease: 'elastic.out(1, 0.6)' }, 0.2)
+        .to(intro, { halo: 1, duration: 1.6 }, 0.3)
+        .to(intro, { orbit: 1, duration: 1.4 }, 0.7)
+        .to(pops, { v: 1, duration: 1.1, ease: 'back.out(2)', stagger: 0.15 }, 0.9)
+        .to(intro, { labels: 1, duration: 1.0 }, 1.3);
+    });
 
-    // --- Bucle (solo mientras la sección es visible) ---
+    // --- Bucle ---
     const mouseMotionScale = reduced ? 0 : 1;
-    let s = THREE.MathUtils.clamp(latest.current.tour.current.stop, 0, N + 1);
+    const j0 = journeyState(stops, window.scrollY, window.innerHeight);
+    let s = j0.value;
+    let sRaw = j0.raw;
     const fw: number[] = Array.from({ length: N }, () => 0);
     let time = 0;
     let running = false;
     let raf = 0;
     let last = 0;
+    // Medición de rendimiento para la resolución adaptativa
+    let perfAcc = 0;
+    let perfFrames = 0;
+    let fastWindows = 0;
+    const minFrame = lowEnd ? 1 / 32 : 0;   // gama baja: ~30 fps
+    let skipAcc = 0;
 
     const inFront = (p: THREE.Vector3): boolean => {
       vCam.copy(p).applyMatrix4(camera.matrixWorldInverse);
@@ -886,27 +1252,91 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       return vClose.distanceTo(c) < r;
     };
 
+    /** Interpola en coordenadas cilíndricas (radio, ángulo por el camino corto, altura). */
+    const lerpAround = (a: THREE.Vector3, b: THREE.Vector3, t: number, out: THREE.Vector3) => {
+      const ra = Math.hypot(a.x, a.z);
+      const rb = Math.hypot(b.x, b.z);
+      if (ra < 0.5 || rb < 0.5) {
+        out.lerpVectors(a, b, t);
+        return;
+      }
+      const ta = Math.atan2(a.z, a.x);
+      let dTh = Math.atan2(b.z, b.x) - ta;
+      if (dTh > Math.PI) dTh -= Math.PI * 2;
+      else if (dTh < -Math.PI) dTh += Math.PI * 2;
+      const r = ra + (rb - ra) * t;
+      const th = ta + dTh * t;
+      out.set(Math.cos(th) * r, a.y + (b.y - a.y) * t, Math.sin(th) * r);
+    };
+
+    const adaptQuality = (dt: number) => {
+      perfAcc += dt;
+      perfFrames++;
+      if (perfFrames < 45) return;
+      const avg = perfAcc / perfFrames;
+      perfAcc = 0;
+      perfFrames = 0;
+      if (avg > 1 / 42 && dpr > minDpr) {
+        dpr = Math.max(minDpr, dpr - 0.15);
+        fastWindows = 0;
+      } else if (avg < 1 / 57 && dpr < maxDpr) {
+        if (++fastWindows < 4) return;   // histéresis: sube despacio
+        dpr = Math.min(maxDpr, dpr + 0.1);
+        fastWindows = 0;
+      } else return;
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(size.w, size.h, false);
+      starMat.uniforms.uPR.value = dpr;
+      tailMat.uniforms.uPR.value = dpr;
+    };
+
     const frame = (now: number) => {
       if (!running) return;
       raf = requestAnimationFrame(frame);
-      const dt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
+      const rawDt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
       last = now;
+      if (minFrame > 0) {
+        skipAcc += rawDt;
+        if (skipAcc < minFrame) return;
+      }
+      const dt = minFrame > 0 ? Math.min(skipAcc, 0.1) : rawDt;
+      skipAcc = 0;
       time += dt;
+      if (!reduced) adaptQuality(dt);
       const t = time * (reduced ? 0 : 1);
       const motion = reduced ? 0 : 1;
 
-      // Suavizado del recorrido
-      const target = THREE.MathUtils.clamp(latest.current.tour.current.stop, 0, N + 1);
-      s += (target - s) * (1 - Math.exp(-dt * 6));
-      const r = Math.round(s);
+      // Viaje: valor continuo suavizado
+      const jt = journeyState(stops, window.scrollY, window.innerHeight);
+      const ease = reduced ? 1 : 1 - Math.exp(-dt * 5);
+      s += (jt.value - s) * ease;
+      sRaw += (jt.raw - sRaw) * ease;
+      const k = Math.max(0, Math.min(Math.floor(s), Math.max(0, stops.length - 1)));
+      const f = s - k;
+      const keyA = stops[k]?.pose ?? 'approach';
+      const keyB = stops[k + 1]?.pose ?? keyA;
+
+      // Pesos por tipo de parada
       let maxFocus = 0;
+      for (let i = 0; i < N; i++) fw[i] = 0;
+      let overW = 0;
+      let beltW = 0;
+      let sunW = 0;
+      const weigh = (key: string, w: number) => {
+        if (key === 'overview' || key === 'overview-end') overW = Math.max(overW, w);
+        if (key === 'belt') beltW = Math.max(beltW, w);
+        if (key === 'sun') sunW = Math.max(sunW, w);
+        const m = /^planet-(\d+)$/.exec(key);
+        if (m && Number(m[1]) < N) fw[Number(m[1])] = Math.max(fw[Number(m[1])], w);
+      };
+      weigh(keyA, stopWeight(k, s));
+      if (stops[k + 1]) weigh(keyB, stopWeight(k + 1, s));
       for (let i = 0; i < N; i++) {
-        fw[i] = r === i + 1 ? 1 - Math.min(1, Math.abs(s - r) * 2) : 0;
+        fw[i] = Math.max(0, fw[i] * 2 - 1);   // foco solo cerca de la parada
         maxFocus = Math.max(maxFocus, fw[i]);
       }
-      ovLive = r === 0 || r === N + 1 ? 1 - Math.min(1, Math.abs(s - r) * 2) : 0;
-      // Peso continuo de la vista general: se apaga en cuanto la cámara despega hacia un planeta
-      const overW = THREE.MathUtils.clamp(1 - Math.min(s, N + 1 - s) * 2.2, 0, 1);
+      overLive = overW;
+      const labelW = Math.max(0, overW * 2 - 1);
 
       // Sol y entorno
       sunUniforms.uTime.value = t;
@@ -915,14 +1345,38 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       sun.rotation.y += dt * 0.05 * motion;
       sunGroup.scale.setScalar(Math.max(0.001, intro.sun));
       haloMat.opacity = intro.halo;
-      bloomMat.opacity = 0.35 * intro.halo;
+      bloomMat.opacity = 0.16 * intro.halo;
       belt.rotation.y += dt * 0.02 * motion;
+      // Rocas cercanas encogidas salvo cuando el cinturón es la parada (ahí se ven de cerca)
+      // En la parada del sol las rocas se reducen para no competir con el texto
+      beltMat.uniforms.uNear.value = THREE.MathUtils.lerp(6, 0.9, beltW);
+      beltMat.uniforms.uScale.value = 1 - 0.65 * Math.max(sunW, maxFocus * 0.85);
+      nebula.rotation.y += dt * 0.004 * motion;
+      stars.rotation.y += dt * 0.003 * motion;
+
+      // Cometa
+      cometM += (dt * motion * Math.PI * 2) / cometOrbit.period;
+      if (cometM > Math.PI) cometM -= Math.PI * 2;
+      cometPrev.copy(cometLocal);
+      placeComet();
+      cometHead.position.copy(cometLocal);
+      comet.updateMatrixWorld();
+      cometWorld.copy(cometLocal).applyMatrix4(comet.matrixWorld);
+      const rSun = Math.max(1, cometWorld.length());
+      (tailMat.uniforms.uHead.value as THREE.Vector3).copy(cometLocal);
+      // Dirección anti-solar en coordenadas locales del plano orbital
+      (tailMat.uniforms.uDir.value as THREE.Vector3).copy(cometLocal).normalize();
+      if (cometPrev.distanceToSquared(cometLocal) > 1e-10) cometVel.subVectors(cometLocal, cometPrev).normalize();
+      (tailMat.uniforms.uVel.value as THREE.Vector3).copy(cometVel);
+      tailMat.uniforms.uLen.value = THREE.MathUtils.clamp(140 / rSun, 2.5, 15);
+      tailMat.uniforms.uTime.value = t;
+      cometHead.scale.setScalar(THREE.MathUtils.clamp(26 / rSun, 0.9, 3.2));
 
       // Planetas y lunas
       rigs.forEach((rig, i) => {
         const cfg = rig.cfg;
         const focus = fw[i];
-        const hoverTarget = ovLive > 0.5 && hoverRef.current === i ? 1 : 0;
+        const hoverTarget = overLive > 0.5 && hoverRef.current === i ? 1 : 0;
         rig.hover += (hoverTarget - rig.hover) * (1 - Math.exp(-dt * 10));
         rig.focus = focus;
         const slow = 1 - 0.92 * focus;   // 8 % de velocidad mientras está enfocado
@@ -960,36 +1414,69 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         if (rig.ringMat) rig.mesh.getWorldPosition(rig.ringMat.uniforms.uPC.value as THREE.Vector3);
       });
 
-      // Cámara: interpolación entre poses (stop entero = pose, fraccionario = transición)
-      const idxA = Math.min(Math.floor(s), N + 1);
-      const f = s - idxA;
-      poseFor(idxA, PA);
-      if (f > 1e-4) {
-        poseFor(idxA + 1, PB);
-        const e = smootherstep(f);
-        cur.pos.lerpVectors(PA.pos, PB.pos, e);
-        cur.pos.y += Math.sin(Math.PI * e) * 4;   // arco de vuelo
-        cur.look.lerpVectors(PA.look, PB.look, e);
+      // Cámara: interpolación entre la parada k y la k + 1, con reposo en cada parada
+      const e = smootherstep(THREE.MathUtils.clamp(f, 0, 1));
+      const drift = THREE.MathUtils.clamp(sRaw - k, -1, 1);
+      poseFor(keyA, drift, PA);
+      if (e > 1e-4) {
+        poseFor(keyB, drift - 1, PB);
+        // Interpolación cilíndrica alrededor del sol: la cámara lo rodea en vez de atravesarlo
+        lerpAround(PA.pos, PB.pos, e, cur.pos);
+        if (keyB !== keyA) {
+          const hop = Math.sin(Math.PI * e);
+          const rr = Math.hypot(cur.pos.x, cur.pos.z);
+          if (rr > 0.5 && rr < SAFE_R) {
+            const k2 = 1 + ((SAFE_R - rr) * hop) / rr;
+            cur.pos.x *= k2;
+            cur.pos.z *= k2;
+          }
+          cur.pos.y += hop * Math.min(8, 2 + PA.pos.distanceTo(PB.pos) * 0.25);   // arco de vuelo
+        }
+        lerpAround(PA.look, PB.look, e, cur.look);
         cur.fov = PA.fov + (PB.fov - PA.fov) * e;
       } else {
         copyPose(PA, cur);
       }
+      applySceneLight(keyA, keyB, e);
       if (Math.abs(camera.fov - cur.fov) > 1e-3) {
         camera.fov = cur.fov;
         camera.updateProjectionMatrix();
       }
-      camera.position.copy(cur.pos);
-      camera.position.y += intro.dolly * 26;
-      camera.position.z += intro.dolly * 8;
-      camera.position.x += mouse.x * 1.2 * mouseMotionScale;
-      camera.position.y += mouse.y * 0.8 * mouseMotionScale;
+      // Intro: la cámara llega desde más lejos por la misma línea de visión
+      camera.position.copy(cur.pos).sub(cur.look).multiplyScalar(1 + intro.dolly * 0.9).add(cur.look);
+      const par = cur.pos.distanceTo(cur.look) * 0.025 * mouseMotionScale;
+      camera.position.x += mouse.x * par * 1.2;
+      camera.position.y += mouse.y * par * 0.8;
       camera.lookAt(cur.look);
       camera.updateMatrixWorld();
 
-      // Etiquetas de planetas
+      // Hover (solo en la vista general y con puntero fino)
+      if (mouse.moved) {
+        mouse.moved = false;
+        setHover(overLive > 0.5 ? pick(mouse.cx, mouse.cy) : -1);
+      } else if (overLive <= 0.5 && hoverRef.current >= 0) setHover(-1);
+
+      // Retícula y línea guía del planeta enfocado
+      let fi = -1;
+      let fMax = 0;
+      for (let i = 0; i < N; i++) {
+        if (fw[i] > fMax) {
+          fMax = fw[i];
+          fi = i;
+        }
+      }
+      if (fi >= 0) updateHud(fi, fMax * intro.labels, t);
+      else hideHud();
+
+      // Etiquetas de planetas (solo en la vista general)
       rigs.forEach((rig, i) => {
         const lab = labelRefs.current[i];
         if (!lab) return;
+        const op = intro.labels * labelW;
+        if (op < 0.01) {
+          if (lab.style.opacity !== '0') lab.style.opacity = '0';
+          return;
+        }
         const pop = Math.max(0.001, rig.pop.v);
         const hs = 1 + rig.hover * 0.22;
         rig.pivot.getWorldPosition(v);
@@ -1000,9 +1487,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         const x = THREE.MathUtils.clamp((v.x * 0.5 + 0.5) * size.w, half, size.w - half);
         const y = (-v.y * 0.5 + 0.5) * size.h;
         lab.style.transform = `translate(-50%, -100%) translate(${x}px, ${y}px)`;
-        const op = intro.labels * overW * (front ? 1 : 0);
-        lab.style.opacity = String(op);
-        lab.style.pointerEvents = op >= 0.2 && ovLive > 0.5 ? 'auto' : 'none';
+        lab.style.opacity = String(front ? op : 0);
       });
 
       // Etiquetas de lunas (visibles con el foco del planeta)
@@ -1014,6 +1499,10 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
         rig.moons.forEach((m, mi) => {
           const el = moonLabelRefs.current[i]?.[mi];
           if (!el) return;
+          if (fw[i] < 0.01) {
+            if (el.style.opacity !== '0') el.style.opacity = '0';
+            return;
+          }
           m.mesh.getWorldPosition(v);
           const op = fw[i] * intro.labels * (inFront(v) && !occludedBy(camera.position, v, vP, planetR) ? 1 : 0);
           if (op < 0.01) {
@@ -1041,49 +1530,58 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
       running = false;
       cancelAnimationFrame(raf);
     };
-    const io = new IntersectionObserver(
-      (entries) => {
-        const e = entries[0];
-        if (e && e.isIntersecting) start();
-        else stop();
-      },
-      { rootMargin: '100px' }
-    );
-    io.observe(wrap);
+    const onVisibility = () => (document.hidden ? stop() : start());
+    document.addEventListener('visibilitychange', onVisibility);
+    if (!document.hidden) start();
 
     return () => {
       stop();
-      io.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
       ro.disconnect();
+      bodyRo.disconnect();
+      lateMeasures.forEach((id) => window.clearTimeout(id));
+      window.removeEventListener('resize', queueMeasure);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('click', onClick);
+      document.documentElement.style.cursor = '';
+      rootStyle.removeProperty('--scene-light');
       ctx.revert();
-      wrap.removeEventListener('pointermove', onMove);
-      wrap.removeEventListener('pointerleave', onLeave);
-      canvas.removeEventListener('click', onClick);
       owned.forEach((o) => o.dispose());
+      belt.dispose();
       renderer.dispose();
     };
   }, [projects.length]);
 
   return (
-    <div ref={wrapRef} className="absolute inset-0 overflow-hidden">
-      <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" aria-hidden="true" />
+    <div
+      ref={wrapRef}
+      className="pointer-events-none fixed inset-x-0 top-0 z-0 overflow-hidden"
+      style={{ height: '100lvh' }}
+      aria-hidden="true"
+    >
+      <canvas ref={canvasRef} className="absolute inset-0 block h-full w-full" />
+      {/* Viñeta suave para dar profundidad y legibilidad */}
+      <div className="absolute inset-0" style={{ background: 'radial-gradient(140% 100% at 50% 40%, transparent 55%, rgba(4,3,10,0.7) 100%)' }} />
+
+      {/* HUD de foco (lo actualiza el bucle; el color sigue al planeta enfocado) */}
+      <svg ref={hudRef} className="absolute inset-0 h-full w-full" style={{ opacity: 0 }} fill="none">
+        <circle data-hud="ring" stroke="currentColor" strokeOpacity={0.55} strokeWidth={1} />
+        <circle data-hud="ticks" stroke="currentColor" strokeOpacity={0.8} strokeWidth={2} />
+        <polyline data-hud="lead" stroke="currentColor" strokeOpacity={0.6} strokeWidth={1} />
+        <circle data-hud="dot" r={2.5} fill="currentColor" />
+      </svg>
 
       {projects.slice(0, planetCount).map((project, i) => {
         const cfg = PLANETS[i];
         const isHovered = hovered === i;
         return (
-          <button
+          <span
             key={project.id}
             ref={(el) => { labelRefs.current[i] = el; }}
-            type="button"
-            onClick={() => onSelect(i)}
-            onMouseEnter={() => { hoverRef.current = i; setHovered(i); }}
-            onMouseLeave={() => { hoverRef.current = -1; setHovered(-1); }}
             className={`glass absolute left-0 top-0 flex items-center gap-2.5 whitespace-nowrap rounded-full px-3 py-1 text-left opacity-0 transition-[background-color,border-color] duration-300 sm:px-3.5 sm:py-1.5 ${isHovered ? 'bg-white/10' : ''}`}
             style={{ borderColor: `${cfg.accent}${isHovered ? 'cc' : '55'}` }}
           >
             <span
-              aria-hidden="true"
               className="h-1.5 w-1.5 shrink-0 rounded-full"
               style={{ background: cfg.accent, boxShadow: `0 0 10px ${cfg.accent}` }}
             />
@@ -1093,7 +1591,7 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
               </span>
               <span className="block text-xs font-medium text-white sm:text-sm">{project.title}</span>
             </span>
-          </button>
+          </span>
         );
       })}
 
@@ -1105,10 +1603,9 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
               if (!moonLabelRefs.current[i]) moonLabelRefs.current[i] = [];
               moonLabelRefs.current[i][m] = el;
             }}
-            className="pointer-events-none absolute left-0 top-0 whitespace-nowrap rounded-full border border-white/10 bg-ink/60 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-white/80 backdrop-blur-sm opacity-0"
+            className="absolute left-0 top-0 hidden whitespace-nowrap rounded-full border border-white/10 bg-ink/70 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em] text-white/80 opacity-0 md:block"
           >
             <span
-              aria-hidden="true"
               className="mr-1.5 inline-block h-1 w-1 rounded-full align-middle"
               style={{ background: PLANETS[i].accent }}
             />
@@ -1120,4 +1617,4 @@ const SolarSystem = ({ projects, tour, language, onSelect }: SolarSystemProps) =
   );
 };
 
-export default SolarSystem;
+export default Cosmos;

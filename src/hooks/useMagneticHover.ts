@@ -1,4 +1,4 @@
-import { CSSProperties, RefObject, useEffect, useRef, useState } from 'react';
+import { CSSProperties, RefObject, useEffect, useRef } from 'react';
 import { isMobileDevice } from '../utils/deviceDetection';
 
 interface MagneticHoverOptions {
@@ -14,7 +14,6 @@ export const useMagneticHover = <T extends HTMLElement>({
   const frameRef = useRef<number | null>(null);
   const targetRef = useRef({ x: 0, y: 0 });
   const currentRef = useRef({ x: 0, y: 0 });
-  const [transform, setTransform] = useState('translate3d(0px, 0px, 0px)');
 
   useEffect(() => {
     const element = ref.current;
@@ -22,10 +21,11 @@ export const useMagneticHover = <T extends HTMLElement>({
 
     let active = false;
 
+    // El transform se escribe directamente en el elemento: sin setState por frame, no hay re-render de React.
     const tick = () => {
       currentRef.current.x += (targetRef.current.x - currentRef.current.x) * lerp;
       currentRef.current.y += (targetRef.current.y - currentRef.current.y) * lerp;
-      setTransform(`translate3d(${currentRef.current.x.toFixed(2)}px, ${currentRef.current.y.toFixed(2)}px, 0)`);
+      element.style.transform = `translate3d(${currentRef.current.x.toFixed(2)}px, ${currentRef.current.y.toFixed(2)}px, 0)`;
 
       if (
         active ||
@@ -60,22 +60,22 @@ export const useMagneticHover = <T extends HTMLElement>({
     };
 
     element.addEventListener('mousemove', handleMouseMove, { passive: true });
-    element.addEventListener('mouseleave', handleMouseLeave);
+    element.addEventListener('mouseleave', handleMouseLeave, { passive: true });
 
     return () => {
       element.removeEventListener('mousemove', handleMouseMove);
       element.removeEventListener('mouseleave', handleMouseLeave);
       if (frameRef.current !== null) {
         cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
       }
     };
   }, [strength, lerp]);
 
+  // Estilo estático: React no vuelve a escribir transform mientras el hook lo anima.
   return {
     ref,
     style: {
-      transform,
-      transition: transform === 'translate3d(0px, 0px, 0px)' ? 'transform 0.3s ease-out' : 'none',
       willChange: 'transform',
     },
   };

@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import { Check, Copy, Github, Linkedin } from 'lucide-react';
 import { FaWhatsapp } from 'react-icons/fa';
 import MagneticWrapper from '../components/MagneticWrapper';
-import { MaskedWords } from '../components/SectionHeading';
+import { MaskedWords, StationChip } from '../components/SectionHeading';
 import { useLanguage } from '../hooks/useLanguage';
 import { useReveal } from '../hooks/useReveal';
 import { spotlightMove } from '../utils/spotlight';
@@ -72,7 +72,7 @@ const Contact: React.FC = () => {
   const whatsappHref = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(t.contact.whatsappMessage)}`;
 
   return (
-    <section id="contact" ref={sectionRef} className="relative isolate section-shell pb-12 pt-28 md:pb-16 md:pt-40">
+    <section id="contact" data-cam="edge" ref={sectionRef} className="relative isolate section-shell pb-12 pt-28 md:pb-16 md:pt-40">
       <div className="relative flex flex-col items-center text-center">
         <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-16 -z-10 flex justify-center">
           <div
@@ -80,6 +80,10 @@ const Contact: React.FC = () => {
             className="h-[420px] rounded-full bg-[radial-gradient(closest-side,rgba(129,140,248,0.18),transparent)]"
             style={{ width: 'min(720px, 100vw)' }}
           />
+        </div>
+
+        <div data-reveal className="mb-5">
+          <StationChip station={{ code: '05', name: t.ui.stationEdge, color: '#7dd3fc' }} />
         </div>
 
         <p data-reveal className="eyebrow flex items-center justify-center gap-3">
@@ -97,7 +101,12 @@ const Contact: React.FC = () => {
           <MaskedWords text={t.ui.contactHeading[1]} className="font-serif italic text-shimmer pr-[0.06em]" />
         </h2>
 
-        <p data-reveal data-reveal-delay="0.16" className="mx-auto mt-8 max-w-xl text-lg text-text-secondary">
+        <p
+          data-reveal
+          data-reveal-delay="0.16"
+          className="mx-auto mt-8 max-w-xl text-lg text-text-secondary"
+          style={{ textShadow: '0 1px 12px rgba(7,6,15,0.85)' }}
+        >
           {t.ui.contactIntro}
         </p>
 

@@ -132,6 +132,12 @@ export interface Translations {
     tourMoons: string;
     tourOrbit: string;
     tourAu: string;
+    stationLabel: string;
+    stationApproach: string;
+    stationOrbits: string;
+    stationSun: string;
+    stationBelt: string;
+    stationEdge: string;
   };
 }
 
@@ -320,7 +326,13 @@ const translations: LanguageTranslations = {
       tourPlanets: "planets",
       tourMoons: "moons",
       tourOrbit: "Orbit",
-      tourAu: "AU"
+      tourAu: "AU",
+      stationLabel: "Stop",
+      stationApproach: "Approach",
+      stationOrbits: "Orbits",
+      stationSun: "The Sun",
+      stationBelt: "Asteroid belt",
+      stationEdge: "Edge of the system"
     }
   },
   es: {
@@ -502,7 +514,13 @@ const translations: LanguageTranslations = {
       tourPlanets: "planetas",
       tourMoons: "lunas",
       tourOrbit: "Órbita",
-      tourAu: "UA"
+      tourAu: "UA",
+      stationLabel: "Parada",
+      stationApproach: "Aproximación",
+      stationOrbits: "Órbitas",
+      stationSun: "El Sol",
+      stationBelt: "Cinturón de asteroides",
+      stationEdge: "Confín del sistema"
     }
   }
 } as const;

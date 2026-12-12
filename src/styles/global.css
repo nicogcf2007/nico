@@ -8,14 +8,34 @@
    - Eyebrows en mono, titulares sans + acento serif itálico
    ============================================================ */
 
+/* Luz de la escena 3D. Cosmos la cambia solo al llegar a otra parada del viaje (no cada frame):
+   el vidrio se tiñe con la luz del planeta, del sol, etc. Sin transición animada a propósito:
+   animar una variable heredada de :root recalcula los estilos de toda la página en cada frame. */
+:root {
+  --scene-light: #a5b4fc;
+}
+
 @layer components {
-  /* Superficie translúcida estándar */
+  /* Superficie translúcida estándar.
+     Sin backdrop-filter: el canvas WebGL se redibuja cada frame y un blur
+     obligaría a re-desenfocar en cada frame. Se compensa con un fondo oscuro
+     algo más opaco; el blur solo vuelve en escritorio (ver @media abajo). */
   .glass {
-    @apply border border-white/[0.08] bg-white/[0.025] backdrop-blur-md;
+    border: 1px solid color-mix(in srgb, var(--scene-light) 13%, transparent);
+    background-color: rgba(7, 8, 18, 0.52);
+    /* Brillo de vidrio: reflejo arriba a la izquierda y la luz de la escena abajo */
+    background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.012) 40%, color-mix(in srgb, var(--scene-light) 5%, transparent));
+    /* Solo el filo de luz interior: una sombra difusa grande se repintaba con cada cambio de luz */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   }
 
   .glass-hover {
-    @apply transition-colors duration-300 hover:border-white/[0.16] hover:bg-white/[0.045];
+    @apply transition-colors duration-300 hover:border-white/[0.16];
+  }
+
+  .glass-hover:hover {
+    border-color: color-mix(in srgb, var(--scene-light) 28%, transparent);
+    background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02) 40%, color-mix(in srgb, var(--scene-light) 8%, transparent));
   }
 
   /* Etiqueta pequeña en mono, mayúsculas */
@@ -43,11 +63,19 @@
   }
 
   .btn-ghost {
-    @apply border border-white/[0.14] bg-white/[0.03] text-text-primary backdrop-blur-md hover:border-white/30 hover:bg-white/[0.07];
+    @apply border border-white/[0.14] text-text-primary hover:border-white/30;
+    background-color: rgba(12, 10, 31, 0.55);
+    background-image: linear-gradient(rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.03));
+  }
+
+  .btn-ghost:hover {
+    background-image: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.07));
   }
 
   .icon-btn {
-    @apply inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] bg-white/[0.03] text-text-secondary backdrop-blur-md transition-all duration-300 hover:-translate-y-0.5 hover:border-white/30 hover:text-white;
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/[0.1] text-text-secondary transition-all duration-300 hover:-translate-y-0.5 hover:border-white/30 hover:text-white;
+    background-color: rgba(12, 10, 31, 0.55);
+    background-image: linear-gradient(rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.03));
   }
 
   /* Contenedor de sección */
@@ -103,8 +131,8 @@
 
 /* Marquesina de tecnologías */
 @keyframes marquee {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
 }
 
 .tech-marquee-track {
@@ -114,7 +142,8 @@
   will-change: transform;
 }
 
-.tech-marquee:hover .tech-marquee-track {
+.tech-marquee:hover .tech-marquee-track,
+.tech-marquee[data-offscreen='true'] .tech-marquee-track {
   animation-play-state: paused;
 }
 
@@ -131,17 +160,28 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+
+  /* Bucles infinitos: se detienen del todo (cubre también pseudo-elementos) */
+  .status-dot::after,
+  .scroll-line,
+  .tech-marquee-track,
+  .text-shimmer {
+    animation: none !important;
+  }
 }
 
 /* ============================================================
    Pulido v2: grano, spotlight, líneas suaves, brillos
    ============================================================ */
 
-/* Grano de película sobre todo el sitio (textura premium) */
+/* Grano de película sobre todo el sitio (textura premium).
+   Capa exactamente del tamaño del viewport (antes 200%) y el movimiento
+   es un desplazamiento del patrón de fondo en pasos, no un transform de
+   una capa gigante. */
 .grain {
   pointer-events: none;
   position: fixed;
-  inset: -50%;
+  inset: 0;
   z-index: 60;
   opacity: 0.05;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
@@ -149,12 +189,30 @@
 }
 
 @keyframes grain-shift {
-  0% { transform: translate(0, 0); }
-  20% { transform: translate(-3%, 2%); }
-  40% { transform: translate(2%, -3%); }
-  60% { transform: translate(-2%, -1%); }
-  80% { transform: translate(3%, 3%); }
-  100% { transform: translate(0, 0); }
+  0% { background-position: 0 0; }
+  20% { background-position: -24px 16px; }
+  40% { background-position: 16px -24px; }
+  60% { background-position: -16px -8px; }
+  80% { background-position: 24px 24px; }
+  100% { background-position: 0 0; }
+}
+
+/* Blur solo en escritorio con ratón: en táctil y pantallas pequeñas se omite
+   por coste de compositing sobre el canvas. */
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  .glass,
+  .btn-ghost,
+  .icon-btn {
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+}
+
+/* Sin grano animado en táctil ni con movimiento reducido */
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .grain {
+    animation: none;
+  }
 }
 
 /* Tarjeta con borde y brillo que siguen al cursor.

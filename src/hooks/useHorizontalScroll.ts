@@ -60,6 +60,14 @@ export const useHorizontalScroll = ({ itemSelector }: HorizontalScrollOptions) =
 
       gsap.set(track, { x: startX });
 
+      // Centros de las tarjetas medidos una vez por refresh (no en cada update de scroll).
+      // El transform del track no altera offsetLeft, así que la medida sigue siendo válida.
+      let centers: number[] = [];
+      const measureCenters = () => {
+        centers = cards.map((card) => (card ? card.offsetLeft + card.offsetWidth / 2 : 0));
+      };
+      measureCenters();
+
       const timeline = gsap.timeline({
         scrollTrigger: {
           trigger: section,
@@ -68,16 +76,17 @@ export const useHorizontalScroll = ({ itemSelector }: HorizontalScrollOptions) =
           start: 'center center',
           end: () => `+=${totalScrollDistance}`,
           invalidateOnRefresh: true,
+          onRefresh: measureCenters,
           onUpdate: (self) => {
             const currentX = gsap.getProperty(track, 'x') as number;
-            
+
             let closestIndex = -1;
             let minDistance = Infinity;
             const viewportCenter = window.innerWidth / 2;
 
             cards.forEach((card, index) => {
               if (card) {
-                const cardCenter = card.offsetLeft + card.offsetWidth / 2 + currentX;
+                const cardCenter = centers[index] + currentX;
                 const distance = Math.abs(cardCenter - viewportCenter);
                 if (distance < minDistance) {
                   minDistance = distance;

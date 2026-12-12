@@ -6,6 +6,7 @@ import socialLinks from '../utils/contacts';
 import { useLanguage } from '../hooks/useLanguage';
 import { getAssetPath } from '../utils/imagePaths';
 import MagneticWrapper from '../components/MagneticWrapper';
+import { StationChip } from '../components/SectionHeading';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -118,76 +119,84 @@ const Hero: React.FC = () => {
     ));
 
   return (
-    <section ref={sectionRef} id="inicio" className="relative flex min-h-[100svh] flex-col">
+    <section ref={sectionRef} id="inicio" data-cam="approach" className="relative flex min-h-[100svh] flex-col">
       <div className="section-shell flex flex-1 flex-col justify-center pb-8 pt-24 sm:pb-10 sm:pt-28">
-        {/* Estado */}
-        <div data-hero className="mb-8 flex flex-wrap items-center gap-3 opacity-0">
-          <span className="inline-flex items-center gap-2.5 rounded-full border border-emerald-400/20 bg-emerald-400/[0.06] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-emerald-200/90 backdrop-blur-md">
-            <span className="status-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            {t.ui.available}
-          </span>
-          <span className="eyebrow hidden sm:inline">{t.ui.location}</span>
-        </div>
-
-        {/* Nombre */}
-        <div style={{ perspective: '1000px' }}>
-          <h1
-            ref={nameRef}
-            aria-label={`${FIRST_NAME} ${LAST_NAME}`}
-            className="text-[clamp(3.4rem,min(11vw,15svh),9.5rem)] font-semibold leading-[0.88] tracking-[-0.045em] text-white will-change-transform"
-          >
-            <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
-              {renderLetters(FIRST_NAME, false)}
+        {/* Bloque de texto: en escritorio ocupa la mitad izquierda; la derecha queda libre para el sistema solar */}
+        <div className="flex flex-col lg:max-w-[55%]">
+          {/* Estado */}
+          <div data-hero className="mb-8 flex flex-wrap items-center gap-3 opacity-0">
+            <StationChip station={{ code: '01', name: t.ui.stationApproach, color: '#a5b4fc' }} />
+            <span className="inline-flex items-center gap-2.5 rounded-full border border-emerald-400/20 bg-emerald-400/[0.06] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.18em] text-emerald-200/90">
+              <span className="status-dot relative h-1.5 w-1.5 rounded-full bg-emerald-400" />
+              {t.ui.available}
             </span>
-            <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
-              <span className="inline-block font-serif font-normal italic tracking-[-0.02em]">
-                {renderLetters(LAST_NAME, true)}
+            <span className="eyebrow hidden sm:inline">{t.ui.location}</span>
+          </div>
+
+          {/* Nombre */}
+          <div style={{ perspective: '1000px' }}>
+            <h1
+              ref={nameRef}
+              aria-label={`${FIRST_NAME} ${LAST_NAME}`}
+              className="text-[clamp(3.4rem,min(11vw,15svh),9.5rem)] font-semibold leading-[0.88] tracking-[-0.045em] text-white will-change-transform"
+            >
+              <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
+                {renderLetters(FIRST_NAME, false)}
               </span>
-            </span>
-          </h1>
-        </div>
-
-        {/* Tagline */}
-        <div ref={taglineRef} className="will-change-transform">
-          <p data-hero className="mt-6 max-w-2xl text-balance text-xl font-light leading-relaxed text-white/70 opacity-0 md:text-2xl">
-            {t.ui.tagline[0]} <span className="font-serif text-[1.15em] italic text-white">{t.ui.tagline[1]}</span> {t.ui.tagline[2]}
-          </p>
-        </div>
-
-        {/* Acciones */}
-        <div data-hero className="mt-10 flex flex-wrap items-center gap-3 opacity-0">
-          <MagneticWrapper strength={12}>
-            <button onClick={() => scrollToSection('projects')} className="btn btn-primary btn-glow group px-6 py-3">
-              {t.hero.viewProjects}
-              <ArrowDownRight size={18} className="transition-transform duration-300 group-hover:rotate-[-45deg]" />
-            </button>
-          </MagneticWrapper>
-          <MagneticWrapper strength={12}>
-            <a href={getAssetPath('/cv.pdf')} target="_blank" rel="noopener noreferrer" className="btn btn-ghost px-6 py-3">
-              <Download size={16} />
-              {t.hero.downloadCV}
-            </a>
-          </MagneticWrapper>
-
-          <span className="mx-2 hidden h-6 w-px bg-white/15 sm:block" />
-
-          <div className="flex items-center gap-2">
-            {socialLinks.map(([href, icon], index) => (
-              <div key={href} className="group relative">
-                <a
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={socialLabels[index]}
-                  className="icon-btn [&_svg]:h-[18px] [&_svg]:w-[18px]"
-                >
-                  {icon}
-                </a>
-                <span className="glass eyebrow pointer-events-none absolute -top-11 left-1/2 whitespace-nowrap rounded-full px-3 py-1.5 text-[10px] text-white/80 opacity-0 transition-all duration-300 -translate-x-1/2 translate-y-1 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                  {socialLabels[index]}
+              <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
+                <span className="inline-block font-serif font-normal italic tracking-[-0.02em]">
+                  {renderLetters(LAST_NAME, true)}
                 </span>
-              </div>
-            ))}
+              </span>
+            </h1>
+          </div>
+
+          {/* Tagline */}
+          <div ref={taglineRef} className="will-change-transform">
+            <p
+              data-hero
+              className="mt-6 max-w-2xl text-balance text-xl font-light leading-relaxed text-white/70 opacity-0 md:text-2xl"
+              style={{ textShadow: '0 1px 12px rgba(7,6,15,0.85)' }}
+            >
+              {t.ui.tagline[0]} <span className="font-serif text-[1.15em] italic text-white">{t.ui.tagline[1]}</span> {t.ui.tagline[2]}
+            </p>
+          </div>
+
+          {/* Acciones */}
+          <div data-hero className="mt-10 flex flex-wrap items-center gap-3 opacity-0">
+            <MagneticWrapper strength={12}>
+              <button onClick={() => scrollToSection('projects')} className="btn btn-primary btn-glow group px-6 py-3">
+                {t.hero.viewProjects}
+                <ArrowDownRight size={18} className="transition-transform duration-300 group-hover:rotate-[-45deg]" />
+              </button>
+            </MagneticWrapper>
+            <MagneticWrapper strength={12}>
+              <a href={getAssetPath('/cv.pdf')} target="_blank" rel="noopener noreferrer" className="btn btn-ghost px-6 py-3">
+                <Download size={16} />
+                {t.hero.downloadCV}
+              </a>
+            </MagneticWrapper>
+
+            <span className="mx-2 hidden h-6 w-px bg-white/15 sm:block" />
+
+            <div className="flex items-center gap-2">
+              {socialLinks.map(([href, icon], index) => (
+                <div key={href} className="group relative">
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={socialLabels[index]}
+                    className="icon-btn [&_svg]:h-[18px] [&_svg]:w-[18px]"
+                  >
+                    {icon}
+                  </a>
+                  <span className="glass eyebrow pointer-events-none absolute -top-11 left-1/2 whitespace-nowrap rounded-full px-3 py-1.5 text-[10px] text-white/80 opacity-0 transition-all duration-300 -translate-x-1/2 translate-y-1 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                    {socialLabels[index]}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

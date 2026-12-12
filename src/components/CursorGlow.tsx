@@ -2,13 +2,17 @@ import React, { useEffect, useRef, useState } from 'react';
 import { isMobileDevice } from '../utils/deviceDetection';
 
 const interactiveSelector = 'a, button, input, textarea, select, [role="button"], [data-interactive="true"]';
+const EASE = 0.12;
+const EPSILON = 0.1;
+const HALF_SIZE = 150;
+const OFFSCREEN = -200;
 
 const CursorGlow: React.FC = () => {
   const glowRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
-  const targetRef = useRef({ x: -200, y: -200 });
-  const currentRef = useRef({ x: -200, y: -200 });
-  const [isInteractive, setIsInteractive] = useState(false);
+  const targetRef = useRef({ x: OFFSCREEN, y: OFFSCREEN });
+  const currentRef = useRef({ x: OFFSCREEN, y: OFFSCREEN });
+  const interactiveRef = useRef(false);
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
@@ -16,35 +20,75 @@ const CursorGlow: React.FC = () => {
 
     setEnabled(true);
 
-    const animate = () => {
-      currentRef.current.x += (targetRef.current.x - currentRef.current.x) * 0.12;
-      currentRef.current.y += (targetRef.current.y - currentRef.current.y) * 0.12;
+    // Escribe directamente en el DOM: sin setState ni re-render por frame.
+    const render = () => {
+      const el = glowRef.current;
+      if (el) {
+        const { x, y } = currentRef.current;
+        el.style.transform = `translate3d(${x - HALF_SIZE}px, ${y - HALF_SIZE}px, 0)`;
+      }
+    };
 
-      if (glowRef.current) {
-        glowRef.current.style.transform = `translate3d(${currentRef.current.x - 150}px, ${currentRef.current.y - 150}px, 0)`;
+    const tick = () => {
+      frameRef.current = null;
+      if (document.hidden) return;
+
+      const cur = currentRef.current;
+      const tgt = targetRef.current;
+      cur.x += (tgt.x - cur.x) * EASE;
+      cur.y += (tgt.y - cur.y) * EASE;
+
+      if (Math.abs(tgt.x - cur.x) < EPSILON && Math.abs(tgt.y - cur.y) < EPSILON) {
+        // Convergido: fija la posición exacta y para el bucle hasta el siguiente movimiento.
+        cur.x = tgt.x;
+        cur.y = tgt.y;
+        render();
+        return;
       }
 
-      frameRef.current = requestAnimationFrame(animate);
+      render();
+      frameRef.current = requestAnimationFrame(tick);
+    };
+
+    const start = () => {
+      if (frameRef.current === null && !document.hidden) {
+        frameRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    const setInteractive = (value: boolean) => {
+      if (interactiveRef.current === value) return;
+      interactiveRef.current = value;
+      if (glowRef.current) {
+        glowRef.current.style.opacity = value ? '0.05' : '1';
+      }
     };
 
     const handleMouseMove = (event: MouseEvent) => {
       targetRef.current = { x: event.clientX, y: event.clientY };
-      setIsInteractive(Boolean((event.target as Element | null)?.closest(interactiveSelector)));
+      setInteractive(Boolean((event.target as Element | null)?.closest?.(interactiveSelector)));
+      start();
     };
 
     const handleMouseOut = () => {
-      setIsInteractive(false);
+      setInteractive(false);
+    };
+
+    const handleVisibility = () => {
+      if (!document.hidden) start();
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    window.addEventListener('mouseout', handleMouseOut);
-    frameRef.current = requestAnimationFrame(animate);
+    window.addEventListener('mouseout', handleMouseOut, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseout', handleMouseOut);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (frameRef.current !== null) {
         cancelAnimationFrame(frameRef.current);
+        frameRef.current = null;
       }
     };
   }, []);
@@ -58,10 +102,13 @@ const CursorGlow: React.FC = () => {
       className="fixed left-0 top-0 h-[300px] w-[300px] rounded-full pointer-events-none"
       style={{
         zIndex: 9999,
-        opacity: isInteractive ? 0.05 : 1,
+        // Posición inicial fuera de pantalla; después la escribe render() vía ref.
+        transform: `translate3d(${OFFSCREEN - HALF_SIZE}px, ${OFFSCREEN - HALF_SIZE}px, 0)`,
+        opacity: 1,
+        // Mismo degradado que antes. Sin mix-blend-mode: el blend de pantalla completa era caro
+        // y, sobre fondo oscuro, el alfa normal da un resultado prácticamente igual.
         background: 'radial-gradient(circle, rgba(99, 102, 241, 0.15) 0%, rgba(99, 102, 241, 0.08) 35%, transparent 70%)',
-        mixBlendMode: 'screen',
-        willChange: 'transform, opacity',
+        willChange: 'transform',
         transition: 'opacity 180ms ease',
       }}
     />

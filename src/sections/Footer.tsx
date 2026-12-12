@@ -31,7 +31,7 @@ const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="relative">
+    <footer data-cam="deep" className="relative">
       <div className="fade-line" aria-hidden="true" />
       <div className="section-shell py-10">
         <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
