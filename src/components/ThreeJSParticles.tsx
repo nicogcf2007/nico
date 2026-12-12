@@ -3,6 +3,7 @@
 import { useEffect, useRef, useMemo } from 'react';
 import * as THREE from 'three';
 import { isMobileDevice, isLowEndDevice } from '../utils/deviceDetection';
+import { getTourState, onTour, TourBusDetail } from '../utils/tourBus';
 
 // --- Configuración Optimizada ---
 const getOptimizedConfig = () => {
@@ -64,6 +65,8 @@ const vertexShader = `
     uniform float uMeteorProgress;
     uniform float uMeteorFade;
     uniform float uWarp;
+    uniform vec3 uTint;
+    uniform float uTintAmt;
 
     attribute vec3 aVel;
     attribute vec3 aColor;
@@ -92,6 +95,7 @@ const vertexShader = `
             // Durante el warp las estrellas crecen y brillan un poco más
             scale *= 1.0 + uWarp * 0.12;
             vColor = mix(aColor, vec3(0.75, 0.82, 1.0), clamp(uWarp * 0.15, 0.0, 0.6));
+            vColor = mix(vColor, uTint, uTintAmt * 0.35);
         } else if (aType < 1.5) {
             alpha = 0.5 + sin(uTimeMs * aVel.y + aVel.x) * 0.35;
             scale = 110.0;
@@ -215,6 +219,12 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
         geometry.setAttribute('aType', new THREE.BufferAttribute(types, 1));
         geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
 
+        const neutralTint = new THREE.Color(0xc7d2fe);
+        const targetTint = new THREE.Color(0xc7d2fe);
+        const currentTint = new THREE.Color(0xc7d2fe);
+        let lastAccent: string | null = null;
+        let tintAmt = 0;
+
         const uniforms = {
             uFrames: { value: 0 },
             uTimeMs: { value: 0 },
@@ -227,6 +237,8 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
             uMeteorProgress: { value: 0 },
             uMeteorFade: { value: 0 },
             uWarp: { value: 0 },
+            uTint: { value: currentTint },
+            uTintAmt: { value: 0 },
         };
 
         const material = new THREE.ShaderMaterial({
@@ -243,7 +255,12 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
         scene.add(points);
 
         // --- Nebulosa ---
-        const nebulaUniforms = { uTime: { value: 0 }, uScroll: { value: 0 } };
+        const nebulaUniforms = {
+            uTime: { value: 0 },
+            uScroll: { value: 0 },
+            uTint: { value: currentTint },
+            uTintAmt: { value: 0 },
+        };
         let nebulaMesh: THREE.Mesh | null = null;
         if (config.enableNebulaShader) {
             // Plano más grande que la vista: sus bordes nunca quedan en pantalla
@@ -260,6 +277,8 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
                 fragmentShader: `
                     uniform float uTime;
                     uniform float uScroll;
+                    uniform vec3 uTint;
+                    uniform float uTintAmt;
                     varying vec2 vUv;
                     float hash(vec2 p) {
                         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -300,6 +319,7 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
                         vec3 colA = mix(indigo, teal, smoothstep(0.25, 0.9, uScroll));
                         vec3 colB = mix(magenta, amber, smoothstep(0.55, 1.0, uScroll) * 0.7);
                         vec3 color = (colA * b1 + colB * b2 * 0.85) / max(b1 + b2 * 0.85, 0.001);
+                        color = mix(color, uTint, uTintAmt * 0.15);
                         float density = (b1 + b2 * 0.85) * (0.3 + n * 0.95);
                         gl_FragColor = vec4(color, clamp(density, 0.0, 1.0) * 0.2 * edge);
                     }
@@ -341,6 +361,11 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
             }
         };
 
+        let tourState: TourBusDetail = getTourState();
+        const unsubscribeTour = onTour((detail) => {
+            tourState = detail;
+        });
+
         // --- Bucle de Animación ---
         const targetFrameTime = 1000 / config.maxFPS;
         let lastFrameTime = -1;
@@ -372,15 +397,33 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
             const { mousePosition, scrollProgress } = propsRef.current;
             const scrollSpeed = Math.abs(scrollProgress - prevScroll) / Math.max(deltaTime, 1) * 1000;
             prevScroll = scrollProgress;
-            const warpTarget = Math.min(scrollSpeed * 22, 8);
+            const scrollWarpTarget = Math.min(scrollSpeed * 22, 8);
+            const warpTarget = tourState.inTour && motionScale
+                ? Math.max(scrollWarpTarget, tourState.travel * 3.2)
+                : scrollWarpTarget;
             warp += (warpTarget - warp) * (warpTarget > warp ? 0.25 : 0.035);
             nebulaUniforms.uScroll.value = scrollProgress;
             travelFrames += (dt / FRAME_MS) * (1 + warp);
 
+            const hasTint = tourState.inTour && tourState.accent !== null;
+            if (hasTint) {
+                if (tourState.accent !== lastAccent) {
+                    targetTint.set(tourState.accent!);
+                    lastAccent = tourState.accent;
+                }
+            } else if (lastAccent !== null) {
+                targetTint.copy(neutralTint);
+                lastAccent = null;
+            }
+            currentTint.lerp(targetTint, 0.04);
+            tintAmt += ((hasTint ? 1 : 0) - tintAmt) * 0.04;
+
             uniforms.uFrames.value = travelFrames;
             uniforms.uTimeMs.value = elapsedMs;
             uniforms.uWarp.value = warp * motionScale;
+            uniforms.uTintAmt.value = tintAmt;
             nebulaUniforms.uTime.value = elapsedMs * 0.001;
+            nebulaUniforms.uTintAmt.value = tintAmt;
 
             if (config.enableMeteors && motionScale) updateMeteor();
             points.position.set(
@@ -429,6 +472,7 @@ const ThreeJSParticles: React.FC<ThreeJSParticlesProps> = ({ propsRef }) => {
 
         // --- Limpieza ---
         return () => {
+            unsubscribeTour();
             cancelAnimationFrame(animationId);
             clearTimeout(resizeTimer);
             document.removeEventListener('visibilitychange', handleVisibilityChange);

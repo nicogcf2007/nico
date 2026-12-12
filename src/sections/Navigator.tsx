@@ -6,6 +6,7 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useLanguage } from '../hooks/useLanguage';
 import { getAssetPath } from '../utils/imagePaths';
+import { getTourState, onTour, TourBusDetail } from '../utils/tourBus';
 import MagneticWrapper from '../components/MagneticWrapper';
 import Lenis from 'lenis';
 
@@ -18,6 +19,12 @@ const Navigator: React.FC = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState('inicio');
   const [indicator, setIndicator] = useState({ left: 0, width: 0, visible: false });
+  const [tour, setTour] = useState<{ active: number; accent: string | null; inTour: boolean }>({
+    active: -1,
+    accent: null,
+    inTour: false,
+  });
+  const lastPlanetRef = useRef<{ active: number; accent: string }>({ active: 0, accent: '#a5b4fc' });
   const navRef = useRef<HTMLElement>(null);
   const backgroundRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -75,6 +82,19 @@ const Navigator: React.FC = () => {
     return () => progressTrigger.kill();
   }, []);
 
+  // Sincronización con el recorrido planetario de Projects (sin re-renderizar en cambios de travel)
+  useEffect(() => {
+    const sync = (detail: TourBusDetail) => {
+      setTour((prev) =>
+        prev.active === detail.active && prev.inTour === detail.inTour && prev.accent === detail.accent
+          ? prev
+          : { active: detail.active, accent: detail.accent, inTour: detail.inTour }
+      );
+    };
+    sync(getTourState());
+    return onTour(sync);
+  }, []);
+
   // Indicador activo deslizante: mide el enlace activo
   const measureIndicator = useCallback(() => {
     const el = linkRefs.current[activeSection];
@@ -96,6 +116,24 @@ const Navigator: React.FC = () => {
     document.fonts?.ready.then(measureIndicator);
     return () => window.removeEventListener('resize', measureIndicator);
   }, [measureIndicator, language, t]);
+
+  const showPlanet = tour.inTour && tour.active >= 0;
+  if (showPlanet) {
+    lastPlanetRef.current = {
+      active: tour.active,
+      accent: tour.accent ?? lastPlanetRef.current.accent,
+    };
+  }
+  const planetDisplay = lastPlanetRef.current;
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(measureIndicator);
+    const timer = setTimeout(measureIndicator, 320);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [showPlanet, tour.active, measureIndicator]);
 
   // Entrada del nav al cargar
   useEffect(() => {
@@ -139,8 +177,11 @@ const Navigator: React.FC = () => {
           <div
             ref={progressRef}
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 bottom-0 h-px origin-left rounded-full bg-gradient-to-r from-accent-light via-fuchsia-300 to-star"
-            style={{ transform: 'scaleX(0)' }}
+            className="pointer-events-none absolute inset-x-4 bottom-0 h-px origin-left rounded-full bg-gradient-to-r from-accent-light via-fuchsia-300 to-star transition-[background] duration-[600ms] ease-out"
+            style={{
+              transform: 'scaleX(0)',
+              background: tour.inTour && tour.accent ? tour.accent : undefined,
+            }}
           />
         </div>
 
@@ -158,9 +199,33 @@ const Navigator: React.FC = () => {
                   ref={el => { linkRefs.current[item.id] = el; }}
                   href={`#${item.id}`}
                   onClick={(e) => { e.preventDefault(); scrollToSection(item.id); }}
-                  className={`relative px-1.5 sm:px-3 py-2 text-[12px] sm:text-sm rounded-full transition-colors duration-200 ${activeSection === item.id ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
+                  className={`relative inline-flex items-center px-1.5 sm:px-3 py-2 text-[12px] sm:text-sm rounded-full transition-colors duration-200 ${activeSection === item.id ? 'text-text-primary' : 'text-text-secondary hover:text-text-primary'}`}
                 >
                   {item.label}
+                  {item.id === 'projects' && (
+                    <span
+                      aria-hidden="true"
+                      onTransitionEnd={(e) => {
+                        if (e.propertyName === 'max-width') measureIndicator();
+                      }}
+                      className={`inline-flex items-center overflow-hidden py-1.5 -my-1.5 transition-[max-width,opacity,margin] duration-300 ease-out ${
+                        showPlanet ? 'max-w-[4rem] opacity-100 ml-0.5' : 'max-w-0 opacity-0 ml-0'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-1.5 pl-1 pr-1 -mr-1">
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full transition-colors duration-300"
+                          style={{
+                            backgroundColor: planetDisplay.accent,
+                            boxShadow: `0 0 10px ${planetDisplay.accent}`,
+                          }}
+                        />
+                        <span className="hidden sm:inline font-mono text-[10px] leading-none text-text-primary/80">
+                          {String(planetDisplay.active + 1).padStart(2, '0')}
+                        </span>
+                      </span>
+                    </span>
+                  )}
                 </a>
               </MagneticWrapper>
             ))}

@@ -123,6 +123,15 @@ export interface Translations {
     copied: string;
     localTime: string;
     stackBand: string;
+    tourHint: string;
+    tourNav: string;
+    tourOverview: string;
+    tourMoonsStack: string;
+    tourSystem: string;
+    tourPlanets: string;
+    tourMoons: string;
+    tourOrbit: string;
+    tourAu: string;
   };
 }
 
@@ -302,7 +311,16 @@ const translations: LanguageTranslations = {
       copyEmail: "Copy",
       copied: "Copied",
       localTime: "Local time",
-      stackBand: "Technologies I work with"
+      stackBand: "Technologies I work with",
+      tourHint: "Scroll to travel between planets · tap one to jump",
+      tourNav: "Tour navigation",
+      tourOverview: "Overview",
+      tourMoonsStack: "Moons · stack",
+      tourSystem: "NRD System",
+      tourPlanets: "planets",
+      tourMoons: "moons",
+      tourOrbit: "Orbit",
+      tourAu: "AU"
     }
   },
   es: {
@@ -475,7 +493,16 @@ const translations: LanguageTranslations = {
       copyEmail: "Copiar",
       copied: "Copiado",
       localTime: "Hora local",
-      stackBand: "Tecnologías con las que trabajo"
+      stackBand: "Tecnologías con las que trabajo",
+      tourHint: "Desliza para viajar entre planetas · toca uno para ir directo",
+      tourNav: "Navegación del recorrido",
+      tourOverview: "Vista general",
+      tourMoonsStack: "Lunas · stack",
+      tourSystem: "Sistema NRD",
+      tourPlanets: "planetas",
+      tourMoons: "lunas",
+      tourOrbit: "Órbita",
+      tourAu: "UA"
     }
   }
 } as const;
