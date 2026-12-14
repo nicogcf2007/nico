@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowUpRight, Github, Lock, Play } from 'lucide-react';
+import { ArrowUpRight, Github, Play } from 'lucide-react';
 import { getProjects, Project } from '../utils/projects';
 import { PLANETS, planetSide } from '../utils/planets';
 import { emitTour } from '../utils/tourBus';
@@ -29,7 +29,6 @@ const CURSOR_HALF = 40;
 const OVERVIEW_COLOR = '#a5b4fc';
 
 const planetFor = (index: number) => PLANETS[index % PLANETS.length];
-const moonCount = (project: Project) => Math.min(6, project.technologies.length);
 
 const smoothstep = (edge0: number, edge1: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
@@ -44,48 +43,17 @@ const scrollToStep = (el: HTMLElement) => {
   else window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY + offset, behavior: 'smooth' });
 };
 
-const hostOf = (project: Project) => {
-  if (project.demoUrl) {
-    try {
-      return new URL(project.demoUrl).host.replace(/^www\./, '');
-    } catch {
-      /* noop */
-    }
-  }
-  return `${project.title.toLowerCase().replace(/\s+/g, '-')}.app`;
-};
-
-/* ------------------------------------------------------------------ */
-/* Lectura de telemetría (HUD inferior izquierdo)                     */
-/* ------------------------------------------------------------------ */
-const TourReadout: React.FC<{ text: string; stepKey: number }> = ({ text, stepKey }) => {
-  const ref = useRef<HTMLParagraphElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    gsap.fromTo(
-      el,
-      { opacity: 0, y: 6, filter: 'blur(6px)' },
-      { opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.6, ease: 'power2.out', clearProps: 'filter' }
-    );
-  }, [stepKey]);
-
-  return <p ref={ref} className="eyebrow whitespace-nowrap">{text}</p>;
-};
-
 /* ------------------------------------------------------------------ */
 /* Índice orbital (HUD derecho, lg+)                                  */
 /* ------------------------------------------------------------------ */
 interface OrbitStopProps {
-  code?: string;
   label: string;
   color: string;
   isActive: boolean;
   onClick: () => void;
 }
 
-const OrbitStop: React.FC<OrbitStopProps> = ({ code, label, color, isActive, onClick }) => (
+const OrbitStop: React.FC<OrbitStopProps> = ({ label, color, isActive, onClick }) => (
   <li>
     <button
       type="button"
@@ -95,20 +63,9 @@ const OrbitStop: React.FC<OrbitStopProps> = ({ code, label, color, isActive, onC
       className="group pointer-events-auto flex items-center gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-light"
     >
       <span
-        className={`flex items-baseline gap-2 whitespace-nowrap transition-all duration-500 ${
-          isActive
-            ? 'translate-x-0 opacity-100'
-            : 'translate-x-1 opacity-0 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:opacity-100'
-        }`}
+        className="max-w-0 overflow-hidden whitespace-nowrap text-sm text-white opacity-0 transition-all duration-500 group-hover:max-w-[12rem] group-hover:opacity-100 group-focus-visible:max-w-[12rem] group-focus-visible:opacity-100"
       >
-        {code && (
-          <span className="font-mono text-[11px] tracking-[0.12em]" style={{ color }}>
-            {code}
-          </span>
-        )}
-        <span className="max-w-0 overflow-hidden text-sm text-white opacity-0 transition-all duration-500 group-hover:max-w-[12rem] group-hover:opacity-100 group-focus-visible:max-w-[12rem] group-focus-visible:opacity-100">
-          {label}
-        </span>
+        {label}
       </span>
       <span
         className={`block h-2.5 w-2.5 rounded-full transition-all duration-500 ${isActive ? 'scale-150' : 'scale-100 opacity-70'}`}
@@ -125,7 +82,6 @@ const OrbitStop: React.FC<OrbitStopProps> = ({ code, label, color, isActive, onC
 interface ProjectCardProps {
   project: Project;
   index: number;
-  total: number;
   onImage: (src: string) => void;
   onVideo: (src: string) => void;
 }
@@ -139,7 +95,7 @@ const ViewfinderCorners: React.FC<{ color: string }> = ({ color }) => (
   </>
 );
 
-const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImage, onVideo }) => {
+const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, onImage, onVideo }) => {
   const { t, language } = useLanguage();
   const planet = planetFor(index);
   const accent = planet.accent;
@@ -229,8 +185,6 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
     };
   }, []);
 
-  const moons = moonCount(project);
-
   return (
     <article ref={cardRef} className="relative">
       {/* Sombra difusa para leer sobre la escena (no es una caja) */}
@@ -245,7 +199,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
         style={{ background: 'radial-gradient(closest-side, rgba(4,5,11,0.82), rgba(4,5,11,0.5) 60%, transparent)' }}
       />
 
-      {/* Ancla de la línea guía + índice */}
+      {/* Ancla de la línea guía + tipo de proyecto */}
       <p
         data-card-item
         className={`flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em] text-text-secondary ${
@@ -259,38 +213,25 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
           style={{ backgroundColor: accent, boxShadow: `0 0 0 4px ${accent}22, 0 0 14px ${accent}` }}
         />
         <span aria-hidden="true" className="h-px w-10 shrink-0 lg:w-auto lg:flex-1" style={{ background: `linear-gradient(${panelSide === 'left' ? 270 : 90}deg, ${accent}, transparent)` }} />
-        <span className="whitespace-nowrap">
-          <span style={{ color: accent }}>{String(index + 1).padStart(2, '0')}</span>
-          <span className="mx-1.5 text-white/25">/</span>
-          {String(total).padStart(2, '0')}
-          <span className="mx-2.5 text-white/25">·</span>
+        <span className="whitespace-nowrap" style={{ color: accent }}>
           {planet.tag[language]}
         </span>
       </p>
 
       <h3
         data-card-item
-        className="mt-4 text-[2.1rem] font-semibold leading-[0.95] tracking-tight text-white sm:text-5xl xl:text-6xl"
+        className="mt-4 text-[2.5rem] font-semibold leading-[0.92] tracking-[-0.035em] text-white sm:text-6xl xl:text-7xl"
         style={{ textShadow: `0 0 40px ${accent}33` }}
       >
         {project.title}
       </h3>
 
-      <p data-card-item className="mt-3 font-mono text-[11px] uppercase tracking-[0.18em] text-text-secondary/80">
-        {t.ui.tourOrbit} {planet.orbit.toFixed(1)} {t.ui.tourAu}
-        <span className="mx-2 text-white/25">·</span>
-        {moons} {t.ui.tourMoons}
-        <span className="mx-2 hidden text-white/25 sm:inline">·</span>
-        <span className="hidden normal-case tracking-[0.08em] sm:inline">{hostOf(project)}</span>
-      </p>
-
       <p
         data-card-item
-        className="mt-4 max-w-[34rem] text-sm leading-relaxed text-white/75 md:mt-5 md:text-[15px]"
+        className="mt-4 max-w-[30rem] text-[15px] leading-relaxed text-white/70 md:mt-5 md:text-base"
         style={{ textShadow: '0 1px 12px rgba(4,5,11,0.9)' }}
       >
-        <span className="md:hidden">{project.shortDescription}</span>
-        <span className="hidden md:inline">{project.description}</span>
+        {project.shortDescription}
       </p>
 
       {/* Captura como pantalla holográfica orientada hacia el planeta */}
@@ -347,11 +288,6 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
         </div>
       </div>
 
-      {/* En móvil las etiquetas de las lunas son pequeñas: el stack también va en texto */}
-      <p data-card-item className="mt-4 font-mono text-[11px] leading-relaxed text-text-secondary lg:hidden">
-        {project.technologies.join(' · ')}
-      </p>
-
       <div data-card-item className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3 md:mt-7">
         {project.demoUrl && (
           <MagneticWrapper strength={10}>
@@ -380,7 +316,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
             {t.projects.video}
           </button>
         )}
-        {project.codeUrl ? (
+        {project.codeUrl && (
           <a
             href={project.codeUrl}
             target="_blank"
@@ -390,11 +326,6 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, index, total, onImag
             <Github size={16} />
             {t.projects.code}
           </a>
-        ) : (
-          <span className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-text-secondary/70" title={t.projects.error}>
-            <Lock size={12} />
-            {t.ui.privateCode}
-          </span>
         )}
       </div>
     </article>
@@ -503,22 +434,10 @@ const Projects: React.FC = () => {
     if (introRef.current) scrollToStep(introRef.current);
   };
 
-  const totalMoons = projects.reduce((sum, p) => sum + moonCount(p), 0);
-  const telemetry =
-    active < 0 || !projects[active]
-      ? `${t.ui.tourSystem} · ${projects.length} ${t.ui.tourPlanets} · ${totalMoons} ${t.ui.tourMoons}`
-      : `${t.ui.tourOrbit} ${String(active + 1).padStart(2, '0')} · ${planetFor(active).orbit.toFixed(1)} ${t.ui.tourAu} · ${moonCount(projects[active])} ${t.ui.tourMoons}`;
-
   return (
     <section ref={sectionRef} id="projects" className="relative">
       <div className="section-shell pt-24 md:pt-36">
-        <SectionHeading
-          index="01"
-          label={t.nav.projects}
-          title={t.ui.projectsHeading}
-          intro={t.ui.projectsIntro}
-          className="mb-4 md:mb-6"
-        />
+        <SectionHeading title={t.ui.projectsHeading} className="mb-4 md:mb-6" />
       </div>
 
       <div ref={tourWrapRef} className="relative">
@@ -536,7 +455,6 @@ const Projects: React.FC = () => {
               {projects.map((project, i) => (
                 <OrbitStop
                   key={project.id}
-                  code={String(i + 1).padStart(2, '0')}
                   label={project.title}
                   color={planetFor(i).accent}
                   isActive={active === i}
@@ -545,17 +463,11 @@ const Projects: React.FC = () => {
               ))}
             </ul>
           </nav>
-
-          <div className="pointer-events-none absolute left-5 right-5 top-20 z-20 lg:bottom-8 lg:left-8 lg:right-auto lg:top-auto">
-            <TourReadout text={telemetry} stepKey={active} />
-          </div>
         </div>
 
         {/* Pasos del recorrido, superpuestos al escenario */}
         <div className="pointer-events-none relative z-10 -mt-[100svh]">
-          <div ref={introRef} data-step data-cam="overview" className="relative h-[100svh]">
-            <p className="eyebrow absolute inset-x-5 bottom-24 text-center md:bottom-16">{t.ui.tourHint}</p>
-          </div>
+          <div ref={introRef} id="projects-overview" data-step data-cam="overview" className="relative h-[100svh]" />
 
           {projects.map((project, index) => (
             <div
@@ -569,7 +481,7 @@ const Projects: React.FC = () => {
                 <div
                   className={`pointer-events-auto w-full lg:w-[46%] ${planetSide(index) === 'left' ? 'lg:ml-auto' : 'lg:mr-auto'}`}
                 >
-                  <ProjectCard project={project} index={index} total={projects.length} onImage={setImageUrl} onVideo={setVideoUrl} />
+                  <ProjectCard project={project} index={index} onImage={setImageUrl} onVideo={setVideoUrl} />
                 </div>
               </div>
             </div>

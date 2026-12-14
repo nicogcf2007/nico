@@ -1,7 +1,7 @@
 /**
  * Configuración compartida del sistema solar de proyectos.
- * Un planeta por proyecto (mismo orden que getProjects). Las lunas de cada planeta
- * son las tecnologías del proyecto (project.technologies).
+ * Un planeta por proyecto (mismo orden que getProjects), con 1-3 lunas decorativas.
+ * Las órbitas dejan aire entre planetas (anillos y lunas incluidos) para que nunca se crucen.
  *
  * Tipos de superficie (uType en el shader):
  *   0 = gigante gaseoso con bandas y tormenta
@@ -30,26 +30,27 @@ export interface PlanetConfig {
 }
 
 export const PLANETS: PlanetConfig[] = [
-  { type: 0, a: '#7fe7d6', b: '#0f5466', c: '#d9fbf4', accent: '#5eead4', radius: 1.2, orbit: 6.4, speed: 0.11, tilt: 0.42, ring: true, tag: { es: 'Fintech', en: 'Fintech' } },
-  { type: 1, a: '#d4c8ff', b: '#4a2d8f', c: '#efeaff', accent: '#c4b5fd', radius: 0.85, orbit: 9.2, speed: 0.08, tilt: 0.25, ring: false, tag: { es: 'IA', en: 'AI' } },
-  { type: 3, a: '#ff8fc8', b: '#3a0c2a', c: '#ffd1ea', accent: '#f9a8d4', radius: 0.78, orbit: 13.4, speed: 0.06, tilt: 0.12, ring: false, tag: { es: 'Frontend', en: 'Frontend' } },
-  { type: 2, a: '#5fae6e', b: '#123a7a', c: '#bfe0ff', accent: '#7dd3fc', radius: 1.0, orbit: 16.2, speed: 0.045, tilt: 0.41, ring: false, tag: { es: 'Tiempo real', en: 'Real-time' } },
+  { type: 0, a: '#7fe7d6', b: '#0f5466', c: '#d9fbf4', accent: '#5eead4', radius: 1.2, orbit: 7.0, speed: 0.11, tilt: 0.42, ring: true, tag: { es: 'Fintech', en: 'Fintech' } },
+  { type: 1, a: '#d4c8ff', b: '#4a2d8f', c: '#efeaff', accent: '#c4b5fd', radius: 0.85, orbit: 10.6, speed: 0.08, tilt: 0.25, ring: false, tag: { es: 'IA', en: 'AI' } },
+  { type: 3, a: '#ff8fc8', b: '#3a0c2a', c: '#ffd1ea', accent: '#f9a8d4', radius: 0.78, orbit: 17.2, speed: 0.06, tilt: 0.12, ring: false, tag: { es: 'Frontend', en: 'Frontend' } },
+  { type: 2, a: '#5fae6e', b: '#123a7a', c: '#bfe0ff', accent: '#7dd3fc', radius: 1.0, orbit: 21.6, speed: 0.045, tilt: 0.41, ring: false, tag: { es: 'Tiempo real', en: 'Real-time' } },
 ];
 
 /**
- * Planeta exterior de la formación: sus lunas son los estudios (t.education.items).
+ * Planeta propio ("Nicolás"), el más exterior: de él sale todo lo demás.
+ * Sus satélites artificiales son los empleos (experiencia) y sus lunas, los estudios.
  * Queda fuera del encuadre de la vista general de proyectos.
  */
-export const ACADEMY: PlanetConfig = {
-  type: 1, a: '#dbeafe', b: '#1e3a8a', c: '#e0f2fe', accent: '#a5f3fc',
-  radius: 1.1, orbit: 20.5, speed: 0.03, tilt: 0.3, ring: true, tag: { es: 'Academia', en: 'Academy' },
+export const HOME_PLANET: PlanetConfig = {
+  type: 2, a: '#8f7cf6', b: '#0d1a4f', c: '#a5f3fc', accent: '#a5f3fc',
+  radius: 1.3, orbit: 29, speed: 0.025, tilt: 0.36, ring: true, tag: { es: 'Nicolás', en: 'Nicolas' },
 };
 
-/** Color de la órbita del cometa (trayectoria profesional) */
+/** Color de los satélites (experiencia) */
 export const TRAJECTORY_ACCENT = '#fdba74';
 
 /** Cinturón de asteroides entre la órbita 2 y la 3 */
-export const ASTEROID_BELT = { inner: 10.6, outer: 12.0 };
+export const ASTEROID_BELT = { inner: 13.4, outer: 14.8 };
 
 /**
  * Estado del recorrido, escrito por la sección Projects (scroll) y leído por la escena cada frame.

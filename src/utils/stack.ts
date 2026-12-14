@@ -1,40 +1,17 @@
 /**
- * Stack técnico: lo usan la sección Sobre mí (lista) y la escena 3D (cada tecnología es un
- * asteroide con nombre en el cinturón). Un color por categoría para enlazar ambas vistas.
+ * Lo que hago: la sección Sobre mí (lista) y la escena 3D (cada capacidad es un cúmulo de
+ * asteroides con nombre en el cinturón) comparten el orden y el color de cada grupo.
+ * Los nombres están en translations (ui.capabilities), en el mismo orden.
  */
-export type StackGroupKey = 'webFrontend' | 'appDevelopment' | 'backend' | 'databases' | 'devopsPlatforms';
+export const CAPABILITY_COLORS: readonly string[] = ['#7dd3fc', '#5eead4', '#f0abfc', '#fbbf24', '#a3e635'];
 
-export interface StackGroup {
-  key: StackGroupKey;
-  color: string;
-  skills: readonly string[];
-}
-
-export const STACK: readonly StackGroup[] = [
-  { key: 'webFrontend', color: '#a5b4fc', skills: ['React.js', 'Next.js', 'TypeScript', 'JavaScript', 'Tailwind CSS', 'HTML', 'CSS'] },
-  { key: 'appDevelopment', color: '#5eead4', skills: ['React Native', 'Expo', 'Solito', 'Tamagui', 'Electron'] },
-  { key: 'backend', color: '#fbbf24', skills: ['Node.js', 'Express.js', 'WebSockets', 'FastAPI', 'Django REST framework', 'Python', 'PHP'] },
-  { key: 'databases', color: '#f9a8d4', skills: ['MySQL', 'PostgreSQL', 'MongoDB', 'Supabase', 'DBeaver Community'] },
-  { key: 'devopsPlatforms', color: '#7dd3fc', skills: ['Git', 'Docker', 'Amazon Web Services (AWS)', 'Linux', 'SSH', 'Postman', 'n8n', 'WordPress'] },
-];
-
-export interface StackSkill {
-  name: string;
-  group: number;
-  color: string;
-}
-
-export const STACK_SKILLS: readonly StackSkill[] = STACK.flatMap((g, group) =>
-  g.skills.map((name) => ({ name, group, color: g.color }))
-);
-
-/** Resaltar una tecnología (o una categoría con `group:<i>`) en la escena. null = ninguna. */
-export const TECH_EVENT = 'nr:tech';
+/** Resaltar una capacidad (índice) en la escena. null = ninguna. */
+export const CAPABILITY_EVENT = 'nr:capability';
 /** Pulso de señal desde el sistema (contacto). */
 export const SIGNAL_EVENT = 'nr:signal';
 
-export const emitTech = (name: string | null) => {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<string | null>(TECH_EVENT, { detail: name }));
+export const emitCapability = (index: number | null) => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent<number | null>(CAPABILITY_EVENT, { detail: index }));
 };
 
 export const emitSignal = () => {

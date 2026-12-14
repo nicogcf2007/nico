@@ -105,9 +105,7 @@ export interface Translations {
   };
   ui: {
     available: string;
-    location: string;
     tagline: readonly [string, string, string];
-    stats: readonly { value: string; label: string }[];
     scroll: string;
     projectsHeading: readonly [string, string];
     projectsIntro: string;
@@ -121,7 +119,6 @@ export interface Translations {
     contactIntro: string;
     copyEmail: string;
     copied: string;
-    localTime: string;
     stackBand: string;
     tourHint: string;
     tourNav: string;
@@ -132,11 +129,24 @@ export interface Translations {
     tourMoons: string;
     tourOrbit: string;
     tourAu: string;
-    academy: string;
-    moon: string;
-    stackHint: string;
-    journeyHint: string;
-    academyHint: string;
+    welcomeKicker: string;
+    welcomeTitle: readonly [string, string];
+    /** palabra del título que lleva el acento serif (el nombre) */
+    welcomeAccent: 0 | 1;
+    welcomeStart: string;
+    destination: string;
+    aboutStatement: readonly [string, string];
+    /** dato secundario, en texto pequeño bajo la frase */
+    aboutNote: string;
+    capabilitiesTitle: string;
+    /** lo que hago: una entrada por grupo de CAPABILITIES (mismo orden) */
+    capabilities: readonly string[];
+    /** nombre completo (sin tilde en inglés) */
+    name: string;
+    /** etiqueta del planeta propio en la escena */
+    homePlanet: string;
+    showDetails: string;
+    hideDetails: string;
   };
 }
 
@@ -159,14 +169,14 @@ const translations: LanguageTranslations = {
     },
     hero: {
       title: "Hello, I'm",
-      role: "Full Stack Developer",
+      role: "Software Developer",
       viewProjects: "View Projects",
       downloadCV: "Download CV",
       contactMe: "Contact Me",
       scrollDown: "Start scrolling"
     },
     projects: {
-      title: "Featured Projects",
+      title: "Projects",
       demo: "Demo",
       code: "Code",
       video: "Video",
@@ -182,7 +192,7 @@ const translations: LanguageTranslations = {
     },
     about: {
       title: "About Me",
-      description: "Full stack developer with +3 years of experience creating innovative digital solutions. Specialized in web development, mobile apps, automation and AI. I have modernized financial platforms, developed real-time systems for currencies, implemented AI solutions and created tools that significantly optimize operational efficiency.",
+      description: "Software developer with +3 years of experience creating innovative digital solutions. Specialized in web development, mobile apps, automation and AI. I have modernized financial platforms, developed real-time systems for currencies, implemented AI solutions and created tools that significantly optimize operational efficiency.",
       skillsTitle: "My Skills",
       experienceTitle: "Professional Experience",
       missionReport: "Mission report",
@@ -209,7 +219,7 @@ const translations: LanguageTranslations = {
           ]
         },
         {
-          role: "Full Stack Developer",
+          role: "Software Developer",
           company: "ColCambios",
           date: "Oct 2022 - Nov 2023",
           responsibilities: [
@@ -291,21 +301,15 @@ const translations: LanguageTranslations = {
     },
     ui: {
       available: "Available for new projects",
-      location: "Colombia · Remote",
-      tagline: ["Full stack developer. I build digital products", "that actually work", "— from idea to deployment."],
-      stats: [
-        { value: "+3", label: "years of experience" },
-        { value: "Web · Mobile · AI", label: "focus areas" },
-        { value: "End-to-end", label: "frontend & backend" }
-      ],
+      tagline: ["I build digital products", "that actually work", "— from idea to deployment."],
       scroll: "Scroll",
-      projectsHeading: ["Selected", "work"],
+      projectsHeading: ["Some of", "my projects"],
       projectsIntro: "A selection of products I have designed and built — from financial platforms to AI-powered tools.",
       privateCode: "Private code",
       aboutHeading: ["Code with", "purpose"],
       aboutFacts: [
         { label: "Based in", value: "Colombia" },
-        { label: "Focus", value: "Full stack · AI" },
+        { label: "Focus", value: "Software · AI" },
         { label: "Languages", value: "Spanish · English" }
       ],
       stackTitle: "Stack",
@@ -315,7 +319,6 @@ const translations: LanguageTranslations = {
       contactIntro: "I'm open to new opportunities, collaborations and freelance work. Let's build something great together.",
       copyEmail: "Copy",
       copied: "Copied",
-      localTime: "Local time",
       stackBand: "Technologies I work with",
       tourHint: "Scroll to travel between planets · tap one to jump",
       tourNav: "Tour navigation",
@@ -326,11 +329,19 @@ const translations: LanguageTranslations = {
       tourMoons: "moons",
       tourOrbit: "Orbit",
       tourAu: "AU",
-      academy: "Academy",
-      moon: "Moon",
-      stackHint: "Every technology is an asteroid in the belt. Hover one to find it.",
-      journeyHint: "My career is the comet's orbit: every role, a point along its path.",
-      academyHint: "My studies are the moons of the Academy planet.",
+      welcomeKicker: "Welcome to",
+      welcomeTitle: ["Nicolas'", "Universe"],
+      welcomeAccent: 0,
+      welcomeStart: "Start the journey",
+      destination: "Destination · NRD System",
+      aboutStatement: ["I turn ideas into", "products people actually use."],
+      aboutNote: "3+ years building web, mobile and AI software — from fintech platforms to real-time systems.",
+      capabilitiesTitle: "What I do",
+      capabilities: ["Web products", "Mobile & desktop apps", "Applied AI", "Automation", "Real-time systems"],
+      name: "Nicolas Rivera",
+      homePlanet: "Nicolas",
+      showDetails: "Details",
+      hideDetails: "Hide",
     }
   },
   es: {
@@ -346,14 +357,14 @@ const translations: LanguageTranslations = {
     },
     hero: {
       title: "Hola, soy",
-      role: "Desarrollador Full Stack",
+      role: "Desarrollador de Software",
       viewProjects: "Ver Proyectos",
       downloadCV: "Descargar CV",
       contactMe: "Contáctame",
       scrollDown: "Empieza a deslizar"
     },
     projects: {
-      title: "Proyectos Destacados",
+      title: "Proyectos",
       demo: "Demo",
       code: "Código",
       video: "Video",
@@ -369,7 +380,7 @@ const translations: LanguageTranslations = {
     },
     about: {
       title: "Sobre Mí",
-      description: "Desarrollador full stack con +3 años de experiencia creando soluciones digitales innovadoras. Especializado en desarrollo web, apps móviles, automatización e IA. He modernizado plataformas financieras, desarrollado sistemas de tiempo real para divisas, implementado soluciones con IA y creado herramientas que optimizan significativamente la eficiencia operacional.",
+      description: "Desarrollador de software con +3 años de experiencia creando soluciones digitales innovadoras. Especializado en desarrollo web, apps móviles, automatización e IA. He modernizado plataformas financieras, desarrollado sistemas de tiempo real para divisas, implementado soluciones con IA y creado herramientas que optimizan significativamente la eficiencia operacional.",
       skillsTitle: "Mis Habilidades",
       experienceTitle: "Experiencia Profesional",
       missionReport: "Informe de misión",
@@ -396,7 +407,7 @@ const translations: LanguageTranslations = {
           ]
         },
         {
-          role: "Desarrollador Full Stack",
+          role: "Desarrollador de Software",
           company: "ColCambios",
           date: "Oct 2022 - Nov 2023",
           responsibilities: [
@@ -478,21 +489,15 @@ const translations: LanguageTranslations = {
     },
     ui: {
       available: "Disponible para nuevos proyectos",
-      location: "Colombia · Remoto",
-      tagline: ["Desarrollador full stack. Construyo productos digitales", "que funcionan", "— de la idea al despliegue."],
-      stats: [
-        { value: "+3", label: "años de experiencia" },
-        { value: "Web · Mobile · IA", label: "áreas de enfoque" },
-        { value: "End-to-end", label: "frontend y backend" }
-      ],
+      tagline: ["Construyo productos digitales", "que funcionan", "— de la idea al despliegue."],
       scroll: "Desliza",
-      projectsHeading: ["Trabajo", "seleccionado"],
+      projectsHeading: ["Algunos de", "mis proyectos"],
       projectsIntro: "Una selección de productos que he diseñado y construido, desde plataformas financieras hasta herramientas con IA.",
       privateCode: "Código privado",
       aboutHeading: ["Código con", "propósito"],
       aboutFacts: [
         { label: "Ubicación", value: "Colombia" },
-        { label: "Enfoque", value: "Full stack · IA" },
+        { label: "Enfoque", value: "Software · IA" },
         { label: "Idiomas", value: "Español · Inglés" }
       ],
       stackTitle: "Stack",
@@ -502,7 +507,6 @@ const translations: LanguageTranslations = {
       contactIntro: "Estoy abierto a nuevas oportunidades, colaboraciones y proyectos freelance. Construyamos algo grande juntos.",
       copyEmail: "Copiar",
       copied: "Copiado",
-      localTime: "Hora local",
       stackBand: "Tecnologías con las que trabajo",
       tourHint: "Desliza para viajar entre planetas · toca uno para ir directo",
       tourNav: "Navegación del recorrido",
@@ -513,11 +517,19 @@ const translations: LanguageTranslations = {
       tourMoons: "lunas",
       tourOrbit: "Órbita",
       tourAu: "UA",
-      academy: "Academia",
-      moon: "Luna",
-      stackHint: "Cada tecnología es un asteroide del cinturón. Pasa el cursor para encontrarla.",
-      journeyHint: "Mi trayectoria es la órbita del cometa: cada empleo, un punto de su recorrido.",
-      academyHint: "Mis estudios son las lunas del planeta Academia.",
+      welcomeKicker: "Bienvenido al",
+      welcomeTitle: ["Universo de", "Nicolás"],
+      welcomeAccent: 1,
+      welcomeStart: "Iniciar el viaje",
+      destination: "Destino · Sistema NRD",
+      aboutStatement: ["Convierto ideas en", "productos que la gente usa."],
+      aboutNote: "Más de 3 años creando software web, móvil y con IA — de plataformas financieras a sistemas en tiempo real.",
+      capabilitiesTitle: "Lo que hago",
+      capabilities: ["Productos web", "Apps móviles y de escritorio", "IA aplicada", "Automatización", "Sistemas en tiempo real"],
+      name: "Nicolás Rivera",
+      homePlanet: "Nicolás",
+      showDetails: "Detalles",
+      hideDetails: "Ocultar",
     }
   }
 } as const;

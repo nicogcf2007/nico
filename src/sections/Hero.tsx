@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { ArrowDownRight, Download } from 'lucide-react';
+import { ArrowDown, ArrowDownRight, Download } from 'lucide-react';
 import socialLinks from '../utils/contacts';
 import { useLanguage } from '../hooks/useLanguage';
+import { useReveal } from '../hooks/useReveal';
 import { getAssetPath } from '../utils/imagePaths';
 import MagneticWrapper from '../components/MagneticWrapper';
+import { MaskedWords } from '../components/SectionHeading';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
@@ -13,214 +15,196 @@ if (typeof window !== 'undefined') {
 
 const socialLabels = ['GitHub', 'LinkedIn', 'Email', 'WhatsApp'];
 
-const FIRST_NAME = 'Nicolas';
-const LAST_NAME = 'Rivera';
-
-const scrollToSection = (sectionId: string) => {
-  const element = document.getElementById(sectionId);
-  if (!element) return;
-  const lenis = (window as any).lenis;
-  if (lenis) {
-    lenis.scrollTo(element, { duration: 1.1, easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)) });
-  } else {
-    element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+type LenisWindow = Window & {
+  lenis?: { scrollTo: (target: Element | number, options?: { offset?: number; duration?: number; easing?: (t: number) => number }) => void };
 };
 
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/** Viaje largo y cinematográfico hasta la parada indicada (centrada en pantalla). */
+const flyTo = (el: HTMLElement | null, duration = 3.2) => {
+  if (!el) return;
+  const lenis = (window as LenisWindow).lenis;
+  const offset = el.offsetHeight < window.innerHeight ? (el.offsetHeight - window.innerHeight) / 2 : 0;
+  if (lenis) lenis.scrollTo(el, { offset, duration, easing: easeInOutCubic });
+  else window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY + offset, behavior: 'smooth' });
+};
+
+/**
+ * Inicio en dos paradas:
+ *  1. Galaxia: "Bienvenido al universo de Nicolás". La cámara ve la galaxia entera desde fuera;
+ *     al deslizar (o con "Iniciar el viaje") se zambulle hasta el sistema solar.
+ *  2. Aproximación: el sistema a lo lejos y una sola frase de presentación con los datos clave.
+ */
 const Hero: React.FC = () => {
-  const { t } = useLanguage();
+  const { t, language, setLanguage } = useLanguage();
   const sectionRef = useRef<HTMLElement>(null);
-  const nameRef = useRef<HTMLHeadingElement>(null);
-  const taglineRef = useRef<HTMLDivElement>(null);
+  const galaxyRef = useRef<HTMLDivElement>(null);
+  const welcomeRef = useRef<HTMLDivElement>(null);
+  const approachRef = useRef<HTMLDivElement>(null);
+  useReveal(approachRef, [language]);
 
   useEffect(() => {
     const section = sectionRef.current;
-    const name = nameRef.current;
-    const tagline = taglineRef.current;
-    if (!section || !name || !tagline) return;
-
+    const galaxy = galaxyRef.current;
+    const welcome = welcomeRef.current;
+    if (!section || !galaxy || !welcome) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const desktop = window.matchMedia('(min-width: 768px)').matches;
-    const finePointer = window.matchMedia('(pointer: fine)').matches;
-
-    let setRotX: ((v: number) => void) | null = null;
-    let setRotY: ((v: number) => void) | null = null;
 
     const ctx = gsap.context(() => {
       if (reduced) {
-        gsap.set('[data-hero], .hero-letter', { opacity: 1, y: 0, yPercent: 0, rotateX: 0, filter: 'none' });
+        gsap.set('[data-welcome], .welcome-letter', { opacity: 1, y: 0, yPercent: 0, filter: 'none' });
         return;
       }
+      // Entrada: el título aparece letra a letra mientras la galaxia se enciende
+      gsap
+        .timeline({ delay: 0.5, defaults: { ease: 'expo.out' } })
+        .fromTo('[data-welcome="kicker"]', { opacity: 0, y: 16, letterSpacing: '0.6em' }, { opacity: 1, y: 0, letterSpacing: '0.32em', duration: 1.6 }, 0)
+        .fromTo(
+          '.welcome-letter',
+          { yPercent: 110, opacity: 0, rotateX: -70, filter: 'blur(10px)' },
+          { yPercent: 0, opacity: 1, rotateX: 0, filter: 'blur(0px)', duration: 1.6, stagger: 0.045 },
+          0.25
+        )
+        .fromTo('[data-welcome="rest"]', { opacity: 0, y: 18, filter: 'blur(8px)' }, { opacity: 1, y: 0, filter: 'blur(0px)', duration: 1.2, stagger: 0.12 }, 1.1);
 
-      // Entrada: letras del nombre + resto de bloques
-      const tl = gsap.timeline({ defaults: { ease: 'power4.out' } });
-      tl.fromTo(
-        '.hero-letter',
-        { yPercent: 120, rotateX: -80, opacity: 0, filter: 'blur(8px)' },
-        { yPercent: 0, rotateX: 0, opacity: 1, filter: 'blur(0px)', duration: 1.4, ease: 'expo.out', stagger: 0.035 },
-        0.5
-      ).fromTo(
-        '[data-hero]',
-        { opacity: 0, y: 24, filter: 'blur(8px)' },
-        { opacity: 1, y: 0, filter: 'blur(0px)', duration: 1, stagger: 0.09 },
-        '-=0.9'
-      );
-
-      // Parallax al hacer scroll (solo escritorio)
-      if (desktop) {
-        const scrollTrigger = { trigger: section, start: 'top top', end: 'bottom top', scrub: true };
-        gsap.to(name, { yPercent: -25, opacity: 0.2, ease: 'none', scrollTrigger });
-        gsap.to(tagline, { yPercent: -12, ease: 'none', scrollTrigger });
-      }
-
-      // Inclinación del nombre con el puntero (solo dispositivos de puntero fino)
-      if (finePointer) {
-        setRotX = gsap.quickTo(name, 'rotationX', { duration: 0.8, ease: 'power3.out' });
-        setRotY = gsap.quickTo(name, 'rotationY', { duration: 0.8, ease: 'power3.out' });
-      }
+      // Al deslizar, el título se acerca y se disuelve: atravesamos el cartel hacia la galaxia
+      gsap.to(welcome, {
+        scale: 1.45,
+        opacity: 0,
+        filter: 'blur(10px)',
+        ease: 'power1.in',
+        scrollTrigger: { trigger: galaxy, start: 'top top', end: () => `+=${window.innerHeight * 0.62}`, scrub: true },
+      });
     }, section);
 
-    const onMove = (e: PointerEvent) => {
-      if (!setRotX || !setRotY) return;
-      const rect = section.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width - 0.5;
-      const ny = (e.clientY - rect.top) / rect.height - 0.5;
-      setRotY(nx * 8); // máx. ±4°
-      setRotX(-ny * 6); // máx. ±3°
-    };
-    const onLeave = () => {
-      setRotX?.(0);
-      setRotY?.(0);
-    };
+    return () => ctx.revert();
+  }, [language]);
 
-    if (!reduced) {
-      section.addEventListener('pointermove', onMove);
-      section.addEventListener('pointerleave', onLeave);
-    }
-
-    return () => {
-      section.removeEventListener('pointermove', onMove);
-      section.removeEventListener('pointerleave', onLeave);
-      ctx.revert();
-    };
-  }, []);
-
-  const renderLetters = (word: string, shimmer: boolean) =>
-    word.split('').map((letter, i) => (
+  const [w0, w1] = t.ui.welcomeTitle;
+  const accent = t.ui.welcomeAccent;
+  const letters = (word: string) =>
+    word.split('').map((ch, i) => (
       <span
         key={`${word}-${i}`}
         aria-hidden="true"
-        className={`hero-letter inline-block will-change-transform${shimmer ? ' text-shimmer' : ''}`}
-        style={shimmer ? { animationDelay: `${-i * 0.25}s` } : undefined}
+        className="welcome-letter inline-block will-change-transform"
       >
-        {letter}
+        {ch === ' ' ? ' ' : ch}
       </span>
     ));
+  const line = (word: string, idx: 0 | 1) => (
+    <span className="block overflow-hidden pb-[0.12em] pr-[0.08em]" aria-hidden="true">
+      <span className={idx === accent ? 'welcome-name inline-block' : 'inline-block'}>
+        {letters(word)}
+      </span>
+    </span>
+  );
 
   return (
-    <section ref={sectionRef} id="inicio" data-cam="approach" className="relative flex min-h-[100svh] flex-col">
-      <div className="section-shell flex flex-1 flex-col justify-center pb-8 pt-24 sm:pb-10 sm:pt-28">
-        {/* Bloque de texto: en escritorio ocupa la mitad izquierda; la derecha queda libre para el sistema solar */}
-        <div className="flex flex-col lg:max-w-[55%]">
-          {/* Rumbo: rol y ubicación como lectura de telemetría, sin cápsulas */}
-          <p data-hero className="eyebrow mb-7 flex flex-wrap items-center gap-x-3 gap-y-1 opacity-0">
-            <span aria-hidden="true" className="h-px w-10 bg-gradient-to-r from-accent-light/80 to-transparent" />
-            <span className="text-white/80">{t.hero.role}</span>
-            <span aria-hidden="true" className="text-white/20">/</span>
-            <span>{t.ui.location}</span>
-            <span aria-hidden="true" className="hidden font-mono normal-case tracking-[0.12em] text-white/30 md:inline">04°42′N 74°04′W</span>
-          </p>
+    <section ref={sectionRef} id="inicio" className="relative">
+      {/* Parada 1: la galaxia */}
+      <div ref={galaxyRef} data-cam="galaxy" className="relative h-[175svh]">
+        <div className="sticky top-0 flex h-[100svh] flex-col items-center justify-center overflow-hidden px-5 pb-[18svh] text-center sm:pb-0">
+          <button
+            type="button"
+            onClick={() => setLanguage(language === 'es' ? 'en' : 'es')}
+            className="glass absolute right-4 top-4 z-10 rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-white/70 transition-colors hover:text-white sm:right-6 sm:top-6"
+            aria-label={language === 'es' ? t.nav.switchToEnglish : t.nav.switchToSpanish}
+          >
+            <span className={language === 'es' ? 'text-white' : ''}>ES</span>
+            <span className="mx-1.5 text-white/25">/</span>
+            <span className={language === 'en' ? 'text-white' : ''}>EN</span>
+          </button>
 
-          {/* Nombre */}
-          <div style={{ perspective: '1000px' }}>
-            <h1
-              ref={nameRef}
-              aria-label={`${FIRST_NAME} ${LAST_NAME}`}
-              className="text-[clamp(3.4rem,min(11vw,15svh),9.5rem)] font-semibold leading-[0.88] tracking-[-0.045em] text-white will-change-transform"
-            >
-              <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
-                {renderLetters(FIRST_NAME, false)}
-              </span>
-              <span className="block overflow-hidden pb-[0.14em] pr-[0.1em]" aria-hidden="true">
-                <span className="inline-block font-serif font-normal italic tracking-[-0.02em]">
-                  {renderLetters(LAST_NAME, true)}
-                </span>
-              </span>
-            </h1>
-          </div>
-
-          {/* Tagline */}
-          <div ref={taglineRef} className="will-change-transform">
-            <p
-              data-hero
-              className="mt-6 max-w-2xl text-balance text-xl font-light leading-relaxed text-white/70 opacity-0 md:text-2xl"
-              style={{ textShadow: '0 1px 12px rgba(7,6,15,0.85)' }}
-            >
-              {t.ui.tagline[0]} <span className="font-serif text-[1.15em] italic text-white">{t.ui.tagline[1]}</span> {t.ui.tagline[2]}
+          <div ref={welcomeRef} className="relative flex flex-col items-center will-change-transform">
+            {/* Penumbra tras el título: el nombre se lee aunque caiga sobre el núcleo brillante */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-x-[18%] -inset-y-[28%] -z-10"
+              style={{ background: 'radial-gradient(closest-side, rgba(4,5,11,0.62), rgba(4,5,11,0.3) 55%, transparent)' }}
+            />
+            <p data-welcome="kicker" className="font-mono text-[11px] uppercase tracking-[0.32em] text-white/70 opacity-0 sm:text-xs">
+              {t.ui.welcomeKicker}
             </p>
+            <div style={{ perspective: '900px' }}>
+              <h1
+                aria-label={`${t.ui.welcomeKicker} ${w0} ${w1}`}
+                className="mt-5 text-[clamp(3.1rem,min(15vw,17svh),10.5rem)] font-semibold leading-[0.9] tracking-[-0.045em] text-white"
+                style={{ textShadow: '0 0 60px rgba(4,5,11,0.55)' }}
+              >
+                {line(w0, 0)}
+                {line(w1, 1)}
+              </h1>
+            </div>
+            <div data-welcome="rest" className="mt-14 opacity-0">
+              <MagneticWrapper strength={14}>
+                <button type="button" onClick={() => flyTo(approachRef.current, 3.4)} className="journey-btn group">
+                  <span aria-hidden="true" className="journey-btn-ring" />
+                  <span className="relative">{t.ui.welcomeStart}</span>
+                  <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-white text-ink transition-transform duration-500 group-hover:translate-y-0.5">
+                    <ArrowDown size={15} />
+                  </span>
+                </button>
+              </MagneticWrapper>
+            </div>
           </div>
 
-          {/* Acciones */}
-          <div data-hero className="mt-10 flex flex-wrap items-center gap-3 opacity-0">
-            <MagneticWrapper strength={12}>
-              <button onClick={() => scrollToSection('projects')} className="btn btn-primary btn-glow group px-6 py-3">
-                {t.hero.viewProjects}
-                <ArrowDownRight size={18} className="transition-transform duration-300 group-hover:rotate-[-45deg]" />
-              </button>
-            </MagneticWrapper>
-            <MagneticWrapper strength={12}>
-              <a href={getAssetPath('/cv.pdf')} target="_blank" rel="noopener noreferrer" className="btn btn-ghost px-6 py-3">
-                <Download size={16} />
-                {t.hero.downloadCV}
-              </a>
-            </MagneticWrapper>
-
-            <span className="mx-2 hidden h-6 w-px bg-white/15 sm:block" />
-
-            <div className="flex items-center gap-2">
-              {socialLinks.map(([href, icon], index) => (
-                <div key={href} className="group relative">
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={socialLabels[index]}
-                    className="icon-btn [&_svg]:h-[18px] [&_svg]:w-[18px]"
-                  >
-                    {icon}
-                  </a>
-                  <span className="glass eyebrow pointer-events-none absolute -top-11 left-1/2 whitespace-nowrap rounded-full px-3 py-1.5 text-[10px] text-white/80 opacity-0 transition-all duration-300 -translate-x-1/2 translate-y-1 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
-                    {socialLabels[index]}
-                  </span>
-                </div>
-              ))}
-            </div>
+          <div data-welcome="rest" className="pointer-events-none absolute inset-x-0 bottom-7 flex flex-col items-center gap-3 opacity-0">
+            <span className="eyebrow">{t.ui.scroll}</span>
+            <span className="relative h-10 w-px overflow-hidden bg-white/10">
+              <span className="scroll-line absolute inset-0 bg-accent-light" />
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Barra inferior: datos + indicador de scroll (en el flujo, pegada abajo) */}
-      <div className="mt-auto pb-6 sm:pb-8">
+      {/* Parada 2: aproximación al sistema */}
+      <div ref={approachRef} data-cam="approach" className="relative flex min-h-[100svh] items-start pb-16 pt-28 lg:items-center lg:py-0">
         <div className="section-shell">
-          <div data-hero className="flex items-end justify-between gap-6 pt-6 opacity-0">
-            <dl className="grid flex-1 grid-cols-2 gap-x-8 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-12">
-              {t.ui.stats.map((stat, i) => (
-                <div key={stat.label} className={i === 2 ? 'hidden sm:block' : ''}>
-                  <dt className="font-mono text-sm text-white">{stat.value}</dt>
-                  <dd className="mt-1 text-xs text-text-secondary">{stat.label}</dd>
-                </div>
-              ))}
-            </dl>
-            <button
-              onClick={() => scrollToSection('projects')}
-              className="group flex flex-col items-center gap-3 text-text-secondary transition-colors hover:text-white"
-              aria-label={t.hero.scrollDown}
-            >
-              <span className="eyebrow [writing-mode:vertical-rl]">{t.ui.scroll}</span>
-              <span className="relative h-10 w-px overflow-hidden bg-white/10">
-                <span className="scroll-line absolute inset-0 bg-accent-light" />
-              </span>
-            </button>
+          <div className="relative isolate lg:max-w-[56%]">
+            <div aria-hidden="true" className="scrim" />
+            <p data-reveal className="eyebrow flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span aria-hidden="true" className="hidden h-px w-10 bg-gradient-to-r from-accent-light/80 to-transparent sm:block" />
+              <span className="text-white/80">{t.ui.name}</span>
+              <span aria-hidden="true" className="text-white/20">/</span>
+              {t.hero.role}
+            </p>
+            <h2 data-reveal-words className="mt-6 text-balance text-[clamp(2.2rem,4.6vw,4.1rem)] font-semibold leading-[1.02] tracking-tight text-white">
+              <MaskedWords text={t.ui.tagline[0]} /> <MaskedWords text={t.ui.tagline[1]} className="font-serif font-normal italic text-shimmer pr-[0.06em]" />{' '}
+              <MaskedWords text={t.ui.tagline[2]} className="text-white/55" />
+            </h2>
+
+            <div data-reveal data-reveal-delay="0.25" className="mt-12 flex flex-wrap items-center gap-3">
+              <MagneticWrapper strength={12}>
+                <button onClick={() => flyTo(document.getElementById('projects-overview'), 2.4)} className="btn btn-primary btn-glow group px-6 py-3">
+                  {t.hero.viewProjects}
+                  <ArrowDownRight size={18} className="transition-transform duration-300 group-hover:rotate-[-45deg]" />
+                </button>
+              </MagneticWrapper>
+              <MagneticWrapper strength={12}>
+                <a href={getAssetPath('/cv.pdf')} target="_blank" rel="noopener noreferrer" className="btn btn-ghost px-6 py-3">
+                  <Download size={16} />
+                  CV
+                </a>
+              </MagneticWrapper>
+              <span className="mx-1 hidden h-6 w-px bg-white/15 sm:block" />
+              <div className="flex items-center gap-2">
+                {socialLinks.map(([href, icon], index) => (
+                  <a
+                    key={href}
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={socialLabels[index]}
+                    title={socialLabels[index]}
+                    className="icon-btn [&_svg]:h-[18px] [&_svg]:w-[18px]"
+                  >
+                    {icon}
+                  </a>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>

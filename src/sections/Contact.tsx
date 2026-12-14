@@ -22,26 +22,12 @@ const LINKEDIN_URL = 'https://www.linkedin.com/in/nicogcf2007/';
 const WhatsAppIcon = FaWhatsapp as any;
 
 const Contact: React.FC = () => {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const sectionRef = useRef<HTMLElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [copied, setCopied] = useState(false);
-  const [localTime, setLocalTime] = useState('');
 
   useReveal(sectionRef);
-
-  // Hora de Bogotá, actualizada cada 30 s (vacía en SSR para evitar desajustes de hidratación)
-  useEffect(() => {
-    const formatter = new Intl.DateTimeFormat(language, {
-      timeZone: 'America/Bogota',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-    const update = () => setLocalTime(formatter.format(new Date()));
-    update();
-    const id = window.setInterval(update, 30000);
-    return () => window.clearInterval(id);
-  }, [language]);
 
   useEffect(
     () => () => {
@@ -74,29 +60,14 @@ const Contact: React.FC = () => {
           style={{ background: 'radial-gradient(closest-side, rgba(4,5,11,0.72), rgba(4,5,11,0.35) 60%, transparent)' }}
         />
 
-        <p data-reveal className="eyebrow flex items-center justify-center gap-3">
-          <span className="text-accent-light">(04)</span>
-          <span className="h-px w-8 bg-white/20" />
-          {t.nav.contact}
-        </p>
-
         <h2
           data-reveal-words
-          className="mt-6 text-balance text-5xl font-semibold leading-[0.95] tracking-tight text-white sm:text-7xl md:text-8xl"
+          className="text-balance text-[clamp(3rem,9vw,8.5rem)] font-semibold leading-[0.92] tracking-[-0.04em] text-white"
         >
           <MaskedWords text={t.ui.contactHeading[0]} />
           <br />
           <MaskedWords text={t.ui.contactHeading[1]} className="font-serif italic text-shimmer pr-[0.06em]" />
         </h2>
-
-        <p
-          data-reveal
-          data-reveal-delay="0.16"
-          className="mx-auto mt-8 max-w-xl text-lg text-text-secondary"
-          style={{ textShadow: '0 1px 12px rgba(7,6,15,0.85)' }}
-        >
-          {t.ui.contactIntro}
-        </p>
 
         <div
           data-reveal
@@ -157,25 +128,6 @@ const Contact: React.FC = () => {
               GitHub
             </a>
           </MagneticWrapper>
-        </div>
-
-        <div className="mt-24 w-full">
-          <div data-reveal-line className="fade-line" />
-          <div className="flex flex-wrap justify-between gap-6 pt-8">
-            <p className="eyebrow">{t.ui.location}</p>
-            <p className="eyebrow tabular-nums">
-              {t.ui.localTime}: {localTime || '--:--'}
-            </p>
-            <p className="eyebrow">
-              Email:{' '}
-              <a
-                href={`mailto:${EMAIL}`}
-                className="normal-case tracking-normal text-text-primary transition-colors hover:text-accent-light"
-              >
-                {EMAIL}
-              </a>
-            </p>
-          </div>
         </div>
       </div>
     </section>

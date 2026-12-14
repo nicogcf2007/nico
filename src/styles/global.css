@@ -322,3 +322,62 @@
   display: inline-block;
   will-change: transform;
 }
+
+/* ============================================================
+   Rediseño: bienvenida y capítulos
+   ============================================================ */
+
+/* Botón "Iniciar el viaje": cápsula de vidrio con un anillo que late hacia fuera */
+.journey-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  border-radius: 9999px;
+  padding: 0.55rem 0.55rem 0.55rem 1.6rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(135deg, rgba(165, 180, 252, 0.16), rgba(240, 171, 252, 0.08));
+  box-shadow: 0 0 0 0 rgba(165, 180, 252, 0), 0 20px 60px -20px rgba(129, 140, 248, 0.6);
+  transition: box-shadow 0.5s ease, border-color 0.4s ease, background-color 0.4s ease;
+}
+
+.journey-btn:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 0 40px 4px rgba(165, 180, 252, 0.3), 0 20px 60px -20px rgba(129, 140, 248, 0.8);
+}
+
+.journey-btn:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 4px;
+}
+
+@keyframes journey-ring {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(1.35, 1.9); opacity: 0; }
+}
+
+.journey-btn-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(165, 180, 252, 0.7);
+  animation: journey-ring 2.4s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  pointer-events: none;
+}
+
+/* Nombre de la bienvenida: blanco sólido con halo oscuro (se lee sobre el núcleo de la galaxia)
+   y un aura violeta muy suave */
+.welcome-name {
+  color: #fff;
+  text-shadow: 0 0 2px rgba(4, 5, 11, 0.55), 0 2px 18px rgba(4, 5, 11, 0.85), 0 0 70px rgba(165, 180, 252, 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-btn-ring {
+    animation: none !important;
+    opacity: 0;
+  }
+}
